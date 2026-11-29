@@ -4,8 +4,11 @@ export const polymarketV2Reporter =
 export const polymarketV2ManagedOracle =
   "0x2c0367a9db231ddebd88a94b4f6461a6e47c58b1";
 // Polygon DisputeRouter proxy in front of OracleChildTunnel. Managed OO disputes
-// routed through it carry the router as childRequester; it forwards ancillary
-// data unchanged, so the Managed OO's ooRequester stamp is preserved.
+// routed through it carry the router as childRequester. The router forwards any
+// Registry-registered caller's ancillary data unchanged, so for router-stamped
+// requests the ooRequester check trusts every registered Polygon caller to
+// append its own ooRequester last. A registered contract that forwards caller
+// bytes without that stamp could spoof V2 metadata here.
 export const polymarketV2DisputeRouter =
   "0x90326e769c9371afd379eab03bbd3c4d4ca4e783";
 const polymarketV2ChildRequesters = [
