@@ -242,6 +242,7 @@ it("preserves rules mentioned inside an existing title/description request", () 
 
 import v2Fixture from "./projects/polymarket-v2-fixture.json";
 import v2Type1Fixture from "./projects/polymarket-v2-type1-fixture.json";
+import v2DisputeRouterFixture from "./projects/polymarket-v2-dispute-router-fixture.json";
 import { parsePolymarketV2AncillaryData } from "lib/polymarket-v2";
 import { getQuickVoteOptions } from "helpers/voting/getSelectableQuickOptions";
 import {
@@ -307,10 +308,39 @@ describe("Polymarket V2 requests", () => {
         "childRequester:1111111111111111111111111111111111111111"
       ),
       v2Fixture.text + ",extra:stamp",
+      v2DisputeRouterFixture.text.replace(
+        "},ooRequester:53703dd6129d723066b6362510e5ae2fecd48218",
+        "},ooRequester:1111111111111111111111111111111111111111"
+      ),
       v2Fixture.text.replace('{"title"', '{bad"title"'),
     ]) {
       expect(checkIfIsPolymarket("YES_OR_NO_QUERY", text)).toBe(false);
     }
+  });
+
+  it("renders requests the DisputeRouter forwarded to the bridge", () => {
+    // Live request: the tunnel stamps the router, not the Managed OO, as childRequester.
+    const meta = getVoteMetaData(
+      "YES_OR_NO_QUERY",
+      v2DisputeRouterFixture.text,
+      undefined
+    );
+    expect(meta.origin).toBe("Polymarket V2");
+    expect(meta.title).toBe(
+      "Will the highest temperature in New York City be 47°F or below on November 26?"
+    );
+    expect(meta.description).not.toContain("childRequester:");
+    expect(meta.options?.map(({ label, value }) => ({ label, value }))).toEqual(
+      [
+        { label: "No", value: "0" },
+        { label: "Yes", value: "1" },
+        { label: "Early request", value: earlyRequestMagicNumber },
+        { label: "Custom", value: "custom" },
+      ]
+    );
+    expect(
+      parsePolymarketV2AncillaryData(v2DisputeRouterFixture.text)?.marketId
+    ).toBe("7304853");
   });
 
   it("renders Type 1 res_data tuples as vote options", () => {

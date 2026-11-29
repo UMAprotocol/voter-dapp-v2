@@ -3,6 +3,15 @@ export const polymarketV2Reporter =
   "0x53703dd6129d723066b6362510e5ae2fecd48218";
 export const polymarketV2ManagedOracle =
   "0x2c0367a9db231ddebd88a94b4f6461a6e47c58b1";
+// Polygon DisputeRouter proxy in front of OracleChildTunnel. Managed OO disputes
+// routed through it carry the router as childRequester; it forwards ancillary
+// data unchanged, so the Managed OO's ooRequester stamp is preserved.
+export const polymarketV2DisputeRouter =
+  "0x90326e769c9371afd379eab03bbd3c4d4ca4e783";
+const polymarketV2ChildRequesters = [
+  polymarketV2ManagedOracle,
+  polymarketV2DisputeRouter,
+];
 
 export function parsePolymarketV2AncillaryData(ancillaryData: string) {
   const end = ancillaryData.lastIndexOf("}") + 1;
@@ -15,7 +24,7 @@ export function parsePolymarketV2AncillaryData(ancillaryData: string) {
   if (
     !stamp ||
     `0x${stamp[1].toLowerCase()}` !== polymarketV2Reporter ||
-    `0x${stamp[2].toLowerCase()}` !== polymarketV2ManagedOracle
+    !polymarketV2ChildRequesters.includes(`0x${stamp[2].toLowerCase()}`)
   )
     return undefined;
 
