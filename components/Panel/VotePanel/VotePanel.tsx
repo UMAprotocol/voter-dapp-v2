@@ -197,7 +197,10 @@ export function VotePanel({ content }: Props) {
             {
               title: "Discord Summary",
               content: (
-                <DiscussionSummary query={content} bulletins={bulletins.data} />
+                <DiscussionSummary
+                  query={content}
+                  bulletins={bulletins.data?.bulletins}
+                />
               ),
             },
           ]
@@ -211,7 +214,7 @@ export function VotePanel({ content }: Props) {
           <Discussion
             discussion={discussion}
             loading={Boolean(discussionLoading && !discussion)}
-            bulletins={bulletins.data}
+            bulletins={bulletins.data?.bulletins}
             error={discussionError}
           />
         ),

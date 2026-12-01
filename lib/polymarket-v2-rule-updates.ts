@@ -1,0 +1,274 @@
+import { parsePolymarketV2AncillaryData } from "lib/polymarket-v2";
+import {
+  diffWords,
+  normalizeWord,
+  sameWords,
+  tokenizeWords,
+  type DiffSegment,
+} from "lib/text-diff";
+
+/*
+ * Polymarket V2 rule updates replace the rules JSON: supplied fields replace
+ * the previous values, omitted fields keep them, and updates apply in chain
+ * order. Polymarket usually copies the whole description and appends a
+ * clarification, so each update is compared with the version before it to
+ * show only what changed.
+ *
+ * Display only: the original ancillary data stays the source of truth for
+ * commit/reveal, vote hashing, vote values and the getRequestRulesUpdates key.
+ */
+
+const ruleFields = ["title", "description", "res_data", "product_spec"];
+
+// An edit plus a trailing addendum is only recognised when at least this many
+// words before the addendum (or the whole previous text, if shorter) still
+// match the end of the previous description.
+const anchorWords = 8;
+
+type ParsedRules = NonNullable<
+  ReturnType<typeof parsePolymarketV2AncillaryData>
+>;
+
+export type PolymarketV2RulesVersion = {
+  title: string;
+  /** The `description` field alone, without resolution data or product spec. */
+  description: string;
+  resData: string;
+  productSpec: string;
+  outcomes: ParsedRules["outcomes"];
+};
+
+export type PolymarketV2FieldChange = { previous: string; next: string };
+
+export type PolymarketV2DescriptionChange =
+  | { kind: "unchanged" }
+  | { kind: "appended"; addendum: string }
+  // `addendum` is set when the previous ending still matches and new text
+  // follows it; `diff` then covers only the text before the addendum.
+  | { kind: "edited"; diff: DiffSegment[]; addendum?: string };
+
+export type PolymarketV2RuleUpdate =
+  | {
+      status: "applied";
+      description: PolymarketV2DescriptionChange;
+      title?: PolymarketV2FieldChange;
+      resolution?: PolymarketV2FieldChange;
+      productSpec?: PolymarketV2FieldChange;
+    }
+  // Not valid rules JSON: shown as published and stops derivation.
+  | { status: "unreadable" }
+  // Readable, but follows an unreadable update, so the previous version is
+  // unknown and only the fields it supplies can be shown.
+  | {
+      status: "unverified";
+      title?: string;
+      description?: string;
+      resolution?: string;
+      productSpec?: string;
+    };
+
+export type PolymarketV2RuleHistory = {
+  original: PolymarketV2RulesVersion;
+  /** Rules after the last update applied before any unreadable one. */
+  effective: PolymarketV2RulesVersion;
+  /** False when an update could not be read; show the original rules then. */
+  complete: boolean;
+  updates: PolymarketV2RuleUpdate[];
+  /**
+   * Effective description with appended clarifications removed, since those
+   * are already shown as separate updates.
+   */
+  baseDescription: string;
+  /** Effective text in the same shape as the original Details description. */
+  displayDescription: string;
+  titleChanged: boolean;
+  descriptionChanged: boolean;
+  outcomesChanged: boolean;
+};
+
+type Fields = Record<string, unknown>;
+
+function asObject(value: unknown): Fields | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Fields)
+    : undefined;
+}
+
+function parseJson(text: string): Fields | undefined {
+  try {
+    return asObject(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+}
+
+function toVersion(parsed: ParsedRules, fields: Fields) {
+  return {
+    title: parsed.title,
+    description: fields.description as string,
+    resData: parsed.resData,
+    productSpec:
+      typeof fields.product_spec === "string" ? fields.product_spec : "",
+    outcomes: parsed.outcomes,
+  };
+}
+
+function hasValidRuleFields(update: Fields) {
+  if (!ruleFields.some((field) => field in update)) return false;
+  if (
+    "title" in update &&
+    (typeof update.title !== "string" || !update.title.trim())
+  )
+    return false;
+  if (
+    "description" in update &&
+    (typeof update.description !== "string" || !update.description.trim())
+  )
+    return false;
+  return !("product_spec" in update && typeof update.product_spec !== "string");
+}
+
+function compareDescriptions(
+  previous: string,
+  next: string
+): PolymarketV2DescriptionChange {
+  if (sameWords(previous, next)) return { kind: "unchanged" };
+
+  const previousKeys = tokenizeWords(previous).map(normalizeWord);
+  const nextTokens = tokenizeWords(next);
+  if (
+    nextTokens.length > previousKeys.length &&
+    previousKeys.every((key, index) => normalizeWord(nextTokens[index]) === key)
+  ) {
+    return {
+      kind: "appended",
+      addendum: nextTokens.slice(previousKeys.length).join("").trim(),
+    };
+  }
+
+  const diff = diffWords(previous, next);
+  const last = diff.at(-1);
+  const anchor = diff.at(-2);
+  if (
+    diff.length > 2 &&
+    last?.kind === "added" &&
+    anchor?.kind === "same" &&
+    tokenizeWords(anchor.text).length >=
+      Math.min(anchorWords, previousKeys.length)
+  ) {
+    return {
+      kind: "edited",
+      diff: diff.slice(0, -1),
+      addendum: last.text.trim(),
+    };
+  }
+  return { kind: "edited", diff };
+}
+
+function fieldChange(previous: string, next: string) {
+  return sameWords(previous, next) ? undefined : { previous, next };
+}
+
+function readUnverified(text: string): PolymarketV2RuleUpdate {
+  const update = parseJson(text);
+  if (!update || !hasValidRuleFields(update)) return { status: "unreadable" };
+  const resolution = update.res_data;
+  return {
+    status: "unverified",
+    title: update.title as string | undefined,
+    description: update.description as string | undefined,
+    resolution:
+      resolution === undefined
+        ? undefined
+        : typeof resolution === "string"
+        ? resolution
+        : JSON.stringify(resolution),
+    productSpec: update.product_spec as string | undefined,
+  };
+}
+
+/**
+ * Applies V2 rule updates in order to the original rules in
+ * `decodedAncillaryData` and describes what each update changed. Returns
+ * undefined for anything that is not a canonical V2 request.
+ */
+export function derivePolymarketV2RuleHistory(
+  decodedAncillaryData: string,
+  updates: string[]
+): PolymarketV2RuleHistory | undefined {
+  const original = parsePolymarketV2AncillaryData(decodedAncillaryData);
+  if (!original) return undefined;
+  const originalFields = parseJson(original.rawRules);
+  if (!originalFields) return undefined;
+  const stamp = decodedAncillaryData.slice(original.rawRules.length);
+
+  const originalVersion = toVersion(original, originalFields);
+  let fields = originalFields;
+  let current = originalVersion;
+  let baseDescription = originalVersion.description;
+  let complete = true;
+
+  const results = updates.map((text): PolymarketV2RuleUpdate => {
+    if (!complete) return readUnverified(text);
+
+    const update = parseJson(text);
+    const mergedFields = update && hasValidRuleFields(update) && { ...fields };
+    if (update && mergedFields) {
+      for (const field of ruleFields)
+        if (field in update) mergedFields[field] = update[field];
+    }
+    const parsed =
+      mergedFields &&
+      parsePolymarketV2AncillaryData(JSON.stringify(mergedFields) + stamp);
+    // Type 1 vote options come from res_data, so an update that breaks it
+    // cannot be mapped onto the options being voted on.
+    if (!mergedFields || !parsed || (original.outcomes && !parsed.outcomes)) {
+      complete = false;
+      return { status: "unreadable" };
+    }
+
+    const next = toVersion(parsed, mergedFields);
+    const description = compareDescriptions(
+      current.description,
+      next.description
+    );
+    if (description.kind === "edited")
+      baseDescription = description.addendum
+        ? description.diff
+            .filter(({ kind }) => kind !== "removed")
+            .map(({ text }) => text)
+            .join("")
+            .trim()
+        : next.description;
+
+    const result: PolymarketV2RuleUpdate = {
+      status: "applied",
+      description,
+      title: fieldChange(current.title, next.title),
+      resolution: fieldChange(current.resData, next.resData),
+      productSpec: fieldChange(current.productSpec, next.productSpec),
+    };
+    fields = mergedFields;
+    current = next;
+    return result;
+  });
+
+  const displayDescription = [
+    baseDescription,
+    current.resData,
+    current.productSpec,
+  ]
+    .filter((part) => part.trim())
+    .join("\n\n");
+  return {
+    original: originalVersion,
+    effective: current,
+    complete,
+    updates: results,
+    baseDescription,
+    displayDescription,
+    titleChanged: !sameWords(originalVersion.title, current.title),
+    descriptionChanged: !sameWords(original.description, displayDescription),
+    outcomesChanged: !sameWords(originalVersion.resData, current.resData),
+  };
+}

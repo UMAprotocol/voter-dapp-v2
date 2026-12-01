@@ -1,6 +1,7 @@
 import { formatPolymarketProposedOutcome } from "lib/polymarket-proposed-outcome";
 import { parsePolymarketV2AncillaryData } from "lib/polymarket-v2";
-import { Button, PanelErrorBanner, BulletinList } from "components";
+import { diffWords } from "lib/text-diff";
+import { Button, PanelErrorBanner, BulletinList, TextDiff } from "components";
 import {
   getOracleTypeDisplayName,
   supportedChains,
@@ -36,7 +37,7 @@ import Doc from "public/assets/icons/doc.svg";
 import Governance from "public/assets/icons/governance.svg";
 import LinkIcon from "public/assets/icons/link.svg";
 import Time from "public/assets/icons/time-with-inner-circle.svg";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import styled from "styled-components";
 import { OracleTypeT, SupportedChainIds, VoteT } from "types";
@@ -80,10 +81,22 @@ export function Details(query: VoteT) {
   const isClaim = !!claim;
   const showAncillaryData = !isClaim;
   const {
-    data: bulletins,
+    data: polymarketUpdates,
     isLoading: updatesLoading,
     isError: updatesError,
   } = usePolymarketBulletins(ancillaryDataL2, decodedIdentifier);
+  const bulletins = polymarketUpdates?.bulletins;
+  const v2Rules = polymarketUpdates?.v2Rules;
+  // Display only: votes always use the original ancillary data and options.
+  const updatedRules =
+    v2Rules?.complete && v2Rules.updates.length > 0 ? v2Rules : undefined;
+  const rulesDiffer = Boolean(
+    updatedRules &&
+      (updatedRules.titleChanged ||
+        updatedRules.descriptionChanged ||
+        updatedRules.outcomesChanged)
+  );
+  const [showOriginalRules, setShowOriginalRules] = useState(false);
 
   const claimDescription = claim
     ? getClaimDescription(decodeHexString(claim))
@@ -140,7 +153,24 @@ export function Details(query: VoteT) {
 
   const v2 = parsePolymarketV2AncillaryData(decodedAncillaryData);
   const isV2 = Boolean(v2);
-  const optionLabels = options?.map(({ label }) => label);
+  const originalDescription = v2?.description ?? description;
+  const descriptionDiff = useMemo(
+    () =>
+      updatedRules?.descriptionChanged
+        ? diffWords(originalDescription, updatedRules.displayDescription)
+        : undefined,
+    [originalDescription, updatedRules]
+  );
+  const optionLabels = options?.map(({ label, secondaryLabel }) => {
+    const updated =
+      updatedRules?.outcomesChanged &&
+      updatedRules.effective.outcomes?.find(
+        ({ code }) => code === secondaryLabel
+      )?.label;
+    return updated && updated !== label
+      ? `${updated} (originally ${label})`
+      : label;
+  });
   const links = [
     makeAsserterLink(),
     umipOrUppLink,
@@ -239,7 +269,56 @@ export function Details(query: VoteT) {
             </a>
           )}
         </PanelSectionTitle>
-        <DecodedTextAsMarkdown>{description}</DecodedTextAsMarkdown>
+        {updatedRules && (
+          <RulesUpdatedNote role="note">
+            <Strong>Rules updated by Polymarket.</Strong>{" "}
+            {updatedRules.titleChanged && (
+              <>
+                The title is now &ldquo;{updatedRules.effective.title}&rdquo;.{" "}
+              </>
+            )}
+            {updatedRules.descriptionChanged &&
+              "Edits are marked below: removed text is struck through and added text is highlighted. "}
+            {updatedRules.outcomesChanged && "The outcome labels changed. "}
+            Each update is listed below the description.{" "}
+            {rulesDiffer && (
+              <ToggleText
+                role="button"
+                tabIndex={0}
+                onClick={() => setShowOriginalRules(!showOriginalRules)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ")
+                    setShowOriginalRules(!showOriginalRules);
+                }}
+                style={{ textDecoration: "underline" }}
+              >
+                {showOriginalRules ? "Hide" : "View"} original rules
+              </ToggleText>
+            )}
+          </RulesUpdatedNote>
+        )}
+        {updatedRules && rulesDiffer && showOriginalRules && (
+          <OriginalRules>
+            <PanelSectionSubTitle>Original rules</PanelSectionSubTitle>
+            <Text>
+              <Strong>{updatedRules.original.title}</Strong>
+            </Text>
+            <DecodedTextAsMarkdown>{originalDescription}</DecodedTextAsMarkdown>
+          </OriginalRules>
+        )}
+        {descriptionDiff ? (
+          <Text as="div">
+            <TextDiff segments={descriptionDiff} />
+          </Text>
+        ) : (
+          <DecodedTextAsMarkdown>{description}</DecodedTextAsMarkdown>
+        )}
+        {v2Rules && !v2Rules.complete && (
+          <Text role="alert">
+            A Polymarket rule update could not be read, so the original rules
+            are shown. Review the updates below before voting.
+          </Text>
+        )}
         {isV2 && updatesLoading && (
           <Text role="status">Loading rule updates…</Text>
         )}
@@ -565,6 +644,21 @@ const ProposedOutcomeCard = styled.dl`
   @media ${mobileAndUnder} {
     grid-template-columns: minmax(0, 1fr);
   }
+`;
+
+const RulesUpdatedNote = styled.p`
+  margin: 0 0 15px;
+  padding: 10px 14px;
+  border: 1px solid var(--grey-100);
+  border-radius: 5px;
+  background: var(--grey-50);
+  font: var(--text-sm);
+`;
+
+const OriginalRules = styled.div`
+  margin-bottom: 15px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--grey-100);
 `;
 
 const TransactionText = styled(Text)`
