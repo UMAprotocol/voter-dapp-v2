@@ -40,25 +40,37 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.each([null, { identifier: query.identifier, time, thread: [] }])(
-  "returns a direct thread ID when comments are absent, including old caches",
-  async (discussion) => {
-    vi.mocked(getCachedProcessedThread).mockResolvedValue(discussion);
-    vi.mocked(getCachedThreadIdMap).mockResolvedValue({
-      threadIdMap: { [makeKey(title, time)]: [threadId] },
-      latestThreadId: threadId,
-    });
-    const response = await lookup();
-    expect(response.status).toHaveBeenCalledWith(200);
-    expect(response.send).toHaveBeenCalledWith({
-      identifier: query.identifier,
-      time,
-      thread: [],
-      threadId,
-    });
-    expect(buildThreadIdMap).not.toHaveBeenCalled();
-  }
-);
+it("returns a direct thread ID when no discussion is cached", async () => {
+  vi.mocked(getCachedProcessedThread).mockResolvedValue(null);
+  vi.mocked(getCachedThreadIdMap).mockResolvedValue({
+    threadIdMap: { [makeKey(title, time)]: [threadId] },
+    latestThreadId: threadId,
+  });
+  const response = await lookup();
+  expect(response.status).toHaveBeenCalledWith(200);
+  expect(response.send).toHaveBeenCalledWith({
+    identifier: query.identifier,
+    time,
+    thread: [],
+    threadId,
+  });
+  expect(buildThreadIdMap).not.toHaveBeenCalled();
+});
+
+it("does not restore a link the warmer withheld", async () => {
+  vi.mocked(getCachedProcessedThread).mockResolvedValue({
+    identifier: query.identifier,
+    time,
+    thread: [],
+  });
+  vi.mocked(getCachedThreadIdMap).mockResolvedValue({
+    threadIdMap: { [makeKey(title, time)]: [threadId] },
+    latestThreadId: threadId,
+  });
+  expect((await lookup()).send).toHaveBeenCalledWith(
+    expect.objectContaining({ threadId: undefined })
+  );
+});
 
 it.each([
   { ids: [threadId, "1426000000000000001"] },
@@ -99,16 +111,14 @@ it("preserves a thread ID already verified by the warmer", async () => {
   );
 });
 
-it("keeps cached discussions available if metadata lookup fails", async () => {
-  const discussion = { identifier: query.identifier, time, thread: [] };
-  vi.mocked(getCachedProcessedThread).mockResolvedValue(discussion);
+it("still responds if metadata lookup fails", async () => {
   vi.mocked(getCachedThreadIdMap).mockRejectedValue(
     new Error("Redis unavailable")
   );
   const response = await lookup();
   expect(response.status).toHaveBeenCalledWith(200);
   expect(response.send).toHaveBeenCalledWith(
-    expect.objectContaining(discussion)
+    expect.objectContaining({ thread: [], threadId: undefined })
   );
 });
 

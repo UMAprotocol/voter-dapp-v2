@@ -88,7 +88,7 @@ The request key format is `{title}-{timestamp}` with spaces removed, e.g., `U.S.
 
 #### Direct discussion links
 
-`/api/discord-thread` also returns an optional `threadId`. The discussion panel links directly to that thread, including when Discord's Message Content Intent is unavailable and the messages are blank. Older processed caches can obtain the ID from the existing thread map without waiting for another cron run. Ambiguous title matches and unverified legacy `N/A` threads fall back to the discussion channel; legacy threads verified by the warmer retain their specific links.
+`/api/discord-thread` also returns an optional `threadId`. The discussion panel links directly to that thread, including when Discord's Message Content Intent is unavailable and the messages are blank. When no processed discussion is cached, the ID comes from the existing thread map without waiting for another cron run; a cached discussion without an ID means the warmer withheld the link, and the map is not consulted. Ambiguous title matches and unverified legacy `N/A` threads fall back to the discussion channel; legacy threads verified by the warmer retain their specific links.
 
 For local metadata-only validation, first pull the development environment as described above (it must include `DISCORD_TOKEN`), then run:
 

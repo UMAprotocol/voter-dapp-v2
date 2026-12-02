@@ -41,9 +41,11 @@ export default async function handler(
       (await getCachedProcessedThread(titleKey));
     let threadId = cachedData?.threadId;
 
-    // Older processed caches do not contain IDs. Thread names remain readable
-    // when Discord withholds message content, so the map can still supply a link.
-    if (!threadId && effectiveTitle !== MISSING_DISCORD_TITLE_FALLBACK) {
+    // A cached discussion without an ID means the warmer could not tell this
+    // vote's thread apart (e.g. two votes share the title key), so only fall
+    // back to the map when nothing is cached. Thread names remain readable when
+    // Discord withholds message content, so the map can still supply a link.
+    if (!cachedData && effectiveTitle !== MISSING_DISCORD_TITLE_FALLBACK) {
       try {
         const localMetadataOnly =
           process.env.NODE_ENV === "development" &&

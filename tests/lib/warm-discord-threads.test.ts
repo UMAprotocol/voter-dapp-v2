@@ -386,91 +386,100 @@ it.each([false, true])(
   }
 );
 
-it("serves each same-title, same-time vote its own discussion through the API", async () => {
-  const time = 1791500000;
-  const prefix = `Will it rain in ${"a very long place name ".repeat(4)}`;
-  const identifier = formatBytes32String("YES_OR_NO_QUERY");
-  const fixtures = ["today?", "tomorrow?"].map((day, index) => {
-    const title = `${prefix}${day}`;
-    const ancillaryData = encodeHexString(`q:${title},rules:Yes if rain.`);
-    const vote = {
-      identifier,
-      decodedIdentifier: "YES_OR_NO_QUERY",
-      time,
-      ancillaryData,
-      ancillaryDataL2: ancillaryData,
-      decodedAncillaryData: `q:${title},rules:Yes if rain.`,
-    } as PriceRequestT;
-    const requestId = threadRequestId(vote);
-    const id = createSnowflakeFromTimestamp(Date.now() - (2 - index) * 1000);
-    return {
-      title,
-      vote,
-      requestId,
-      id,
-      comment: `Rain ${day}`,
-      message: {
+// A legacy-named thread sits under the shared title key, so neither vote can
+// claim it: its discussion is served without a link.
+it.each([false, true])(
+  "serves each same-title, same-time vote its own discussion through the API (legacy-named first thread: %s)",
+  async (legacyFirst) => {
+    const time = 1791500000;
+    const prefix = `Will it rain in ${"a very long place name ".repeat(4)}`;
+    const identifier = formatBytes32String("YES_OR_NO_QUERY");
+    const fixtures = ["today?", "tomorrow?"].map((day, index) => {
+      const title = `${prefix}${day}`;
+      const ancillaryData = encodeHexString(`q:${title},rules:Yes if rain.`);
+      const vote = {
+        identifier,
+        decodedIdentifier: "YES_OR_NO_QUERY",
+        time,
+        ancillaryData,
+        ancillaryDataL2: ancillaryData,
+        decodedAncillaryData: `q:${title},rules:Yes if rain.`,
+      } as PriceRequestT;
+      const requestId = threadRequestId(vote);
+      const id = createSnowflakeFromTimestamp(Date.now() - (2 - index) * 1000);
+      const legacy = legacyFirst && index === 0;
+      return {
+        title,
+        vote,
+        requestId,
         id,
-        content: "",
-        thread: {
+        linkedId: legacy ? undefined : id,
+        comment: `Rain ${day}`,
+        message: {
           id,
-          name: `${title.slice(0, 75)}... - ${time}-${requestId.slice(2, 10)}`,
+          content: "",
+          thread: {
+            id,
+            name: legacy
+              ? `${title.slice(0, 84)}... - ${time}`
+              : `${title.slice(0, 75)}... - ${time}-${requestId.slice(2, 10)}`,
+          },
         },
-      },
-    };
-  });
-  expect(makeKey(fixtures[0].title, time)).toBe(
-    makeKey(fixtures[1].title, time)
-  );
-  vi.mocked(getActiveVotes).mockResolvedValue(
-    Object.fromEntries(fixtures.map(({ vote }, index) => [index, vote]))
-  );
-  vi.stubGlobal("fetch", (input: string) => {
-    const channelId = new URL(input).pathname.split("/")[4];
-    return Promise.resolve(
-      Response.json(
-        channelId === evidenceRationalDiscordChannelId
-          ? fixtures.map(({ message }) => message).reverse()
-          : fixtures
-              .filter(({ id }) => id === channelId)
-              .map(({ id, comment }) => ({
-                id,
-                content: comment,
-                author: { id: "7", username: "voter", avatar: null },
-                timestamp: new Date().toISOString(),
-              }))
-      )
+      };
+    });
+    expect(makeKey(fixtures[0].title, time)).toBe(
+      makeKey(fixtures[1].title, time)
     );
-  });
-  await handler(
-    {} as NextApiRequest,
-    {
-      status: vi.fn().mockReturnThis(),
-      json: vi.fn(),
-    } as unknown as NextApiResponse
-  );
-
-  for (const { title, requestId, id, comment } of fixtures) {
-    const response = {
-      setHeader: vi.fn().mockReturnThis(),
-      status: vi.fn().mockReturnThis(),
-      send: vi.fn(),
-    };
-    await discordThreadHandler(
+    vi.mocked(getActiveVotes).mockResolvedValue(
+      Object.fromEntries(fixtures.map(({ vote }, index) => [index, vote]))
+    );
+    vi.stubGlobal("fetch", (input: string) => {
+      const channelId = new URL(input).pathname.split("/")[4];
+      return Promise.resolve(
+        Response.json(
+          channelId === evidenceRationalDiscordChannelId
+            ? fixtures.map(({ message }) => message).reverse()
+            : fixtures
+                .filter(({ id }) => id === channelId)
+                .map(({ id, comment }) => ({
+                  id,
+                  content: comment,
+                  author: { id: "7", username: "voter", avatar: null },
+                  timestamp: new Date().toISOString(),
+                }))
+        )
+      );
+    });
+    await handler(
+      {} as NextApiRequest,
       {
-        query: {
-          identifier: "YES_OR_NO_QUERY",
-          title,
-          time: String(time),
-          requestId,
-        },
-      } as unknown as NextApiRequest,
-      response as unknown as NextApiResponse
+        status: vi.fn().mockReturnThis(),
+        json: vi.fn(),
+      } as unknown as NextApiResponse
     );
-    const [discussion] = response.send.mock.lastCall as [VoteDiscussionT];
-    expect(discussion.threadId).toBe(id);
-    expect(discussion.thread.map(({ message }) => message.trim())).toEqual([
-      comment,
-    ]);
+
+    for (const { title, requestId, linkedId, comment } of fixtures) {
+      const response = {
+        setHeader: vi.fn().mockReturnThis(),
+        status: vi.fn().mockReturnThis(),
+        send: vi.fn(),
+      };
+      await discordThreadHandler(
+        {
+          query: {
+            identifier: "YES_OR_NO_QUERY",
+            title,
+            time: String(time),
+            requestId,
+          },
+        } as unknown as NextApiRequest,
+        response as unknown as NextApiResponse
+      );
+      const [discussion] = response.send.mock.lastCall as [VoteDiscussionT];
+      expect(discussion.threadId).toBe(linkedId);
+      expect(discussion.thread.map(({ message }) => message.trim())).toEqual([
+        comment,
+      ]);
+    }
   }
-});
+);
