@@ -9,7 +9,8 @@ import {
 } from "helpers/voting/getVoteMetaData";
 import { computeRoundId } from "helpers/voting/voteTiming";
 import { getUmipDataByIdentifier } from "lib/contentful";
-import { makeKey } from "lib/discord-utils";
+import { makeKey, makeRequestThreadKey } from "lib/discord-utils";
+import { createRequestHash } from "lib/l2-ancillary-data";
 import { parseQuestionAncillaryData } from "lib/question-ancillary-data";
 import { matchesLegacyQuestionThread } from "lib/legacy-question-thread";
 import {
@@ -29,6 +30,7 @@ const logError = (msg: string, err?: unknown) =>
 
 interface VoteInfo {
   requestKey: string;
+  requestThreadKey: string;
   identifier: string;
   time: number;
   legacyQuestion?: PriceRequestT;
@@ -75,6 +77,11 @@ async function buildVoteInfos(votes: PriceRequestT[]): Promise<VoteInfo[]> {
     );
     return {
       requestKey: makeKey(discordTitle, vote.time),
+      // VotingV2's request ID is computed over the raw (L1) ancillary data.
+      requestThreadKey: makeRequestThreadKey(
+        vote.time,
+        createRequestHash({ ...vote, time: String(vote.time) })
+      ),
       identifier: vote.identifier,
       time: vote.time,
       legacyQuestion: parseQuestionAncillaryData(vote.decodedAncillaryData)
@@ -178,7 +185,9 @@ async function processAllVotes(
   const skippedKeys: string[] = [];
 
   for (const voteInfo of voteInfos) {
-    const currentThreadId = threadIdMap[voteInfo.requestKey]?.at(-1);
+    const requestThreadIds = threadIdMap[voteInfo.requestThreadKey];
+    const namedThreadIds = requestThreadIds ?? threadIdMap[voteInfo.requestKey];
+    const currentThreadId = namedThreadIds?.at(-1);
     const threadIds = currentThreadId
       ? [currentThreadId]
       : voteInfo.legacyQuestion
@@ -199,9 +208,11 @@ async function processAllVotes(
           voteInfo,
           threadId,
           !currentThreadId,
-          threadIdMap[voteInfo.requestKey]?.length === 1 &&
-            voteInfo.requestKey !==
-              makeKey(MISSING_DISCORD_TITLE_FALLBACK, voteInfo.time)
+          requestThreadIds
+            ? requestThreadIds.length === 1
+            : namedThreadIds?.length === 1 &&
+                voteInfo.requestKey !==
+                  makeKey(MISSING_DISCORD_TITLE_FALLBACK, voteInfo.time)
         );
         if (processed !== null) break;
       }

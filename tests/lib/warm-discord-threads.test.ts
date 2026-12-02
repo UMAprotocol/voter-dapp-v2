@@ -163,6 +163,7 @@ it("preserves a named thread link when Discord redacts every message", async () 
       identifier: formatBytes32String("YES_OR_NO_QUERY"),
       decodedIdentifier: "YES_OR_NO_QUERY",
       time,
+      ancillaryData: "0x",
       decodedAncillaryData:
         "q:Will it rain?,rules:Yes if rain.,ooRequester:1234",
     } as PriceRequestT,
@@ -203,6 +204,7 @@ it("matches governance threads named after their Contentful title", async () => 
       identifier: formatBytes32String("Admin 217"),
       decodedIdentifier: "Admin 217",
       time,
+      ancillaryData: "0x",
       decodedAncillaryData: "",
     } as PriceRequestT,
   });
@@ -246,6 +248,7 @@ it("finds threads older than a week for votes requested before then", async () =
       identifier: formatBytes32String("YES_OR_NO_QUERY"),
       decodedIdentifier: "YES_OR_NO_QUERY",
       time,
+      ancillaryData: "0x",
       decodedAncillaryData:
         "q:Will it rain?,rules:Yes if rain.,ooRequester:1234",
     } as PriceRequestT,
@@ -271,4 +274,50 @@ it("finds threads older than a week for votes requested before then", async () =
   expect(
     (await getCachedProcessedThread(makeKey("Will it rain?", time)))?.threadId
   ).toBe(id);
+});
+
+it("matches threads named with the DVM request ID instead of the title", async () => {
+  const time = 1791500000;
+  const title = `Will it rain in ${"a very long place name ".repeat(4)}today?`;
+  const vote = {
+    identifier: formatBytes32String("YES_OR_NO_QUERY"),
+    decodedIdentifier: "YES_OR_NO_QUERY",
+    time,
+    ancillaryData: encodeHexString(`q:${title},rules:Yes if rain.`),
+    decodedAncillaryData: `q:${title},rules:Yes if rain.`,
+  } as PriceRequestT;
+  const hash = createRequestHash({ ...vote, time: String(time) }).slice(2, 10);
+  const id = createSnowflakeFromTimestamp(Date.now() - 2000);
+  const legacyId = createSnowflakeFromTimestamp(Date.now() - 1000);
+  vi.mocked(getActiveVotes).mockResolvedValue({ vote });
+  vi.stubGlobal("fetch", (input: string) => {
+    const channelId = new URL(input).pathname.split("/")[4];
+    return Promise.resolve(
+      Response.json(
+        channelId === evidenceRationalDiscordChannelId
+          ? [
+              // A newer same-title legacy thread must not win over the hash.
+              {
+                id: legacyId,
+                content: "",
+                thread: { id: legacyId, name: `${title} - ${time}` },
+              },
+              {
+                id,
+                content: "",
+                thread: {
+                  id,
+                  name: `${title.slice(0, 75)}... - ${time}-${hash}`,
+                },
+              },
+            ]
+          : []
+      )
+    );
+  });
+  const response = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+  await handler({} as NextApiRequest, response as unknown as NextApiResponse);
+  expect((await getCachedProcessedThread(makeKey(title, time)))?.threadId).toBe(
+    id
+  );
 });
