@@ -172,7 +172,12 @@ async function processVoteThread(
     threadId: linkable ? threadId : undefined,
   };
 
-  await setCachedProcessedThread(voteInfo.requestKey, voteDiscussion);
+  // Request-scoped so sibling markets sharing a title and timestamp keep
+  // their own discussions; votes without a request ID use the title key.
+  await setCachedProcessedThread(
+    voteInfo.requestThreadKey ?? voteInfo.requestKey,
+    voteDiscussion
+  );
   return processedMessages.length;
 }
 
@@ -182,8 +187,8 @@ async function processAllVotes(
 ): Promise<ProcessingResult> {
   const result: ProcessingResult = { processed: 0, skipped: 0, errors: [] };
   const skippedKeys: string[] = [];
-  // Discussions are cached and served by title key alone, so votes sharing
-  // one overwrite each other and the cached link may be another vote's.
+  // Votes sharing a title key cannot tell its threads apart, and those
+  // without a request ID also share its processed-cache entry.
   const sharedKeys = new Set(
     voteInfos
       .map(({ requestKey }) => requestKey)
@@ -198,14 +203,15 @@ async function processAllVotes(
     const currentThreadId = namedThreadIds?.at(-1);
     // Legacy matches are verified against their announcement. Ordinary title
     // collisions are not enough evidence to publish a specific link.
-    const linkable =
-      !sharedKeys.has(voteInfo.requestKey) &&
-      (!currentThreadId ||
-        (requestThreadIds
-          ? requestThreadIds.length === 1
-          : namedThreadIds?.length === 1 &&
-            voteInfo.requestKey !==
-              makeKey(MISSING_DISCORD_TITLE_FALLBACK, voteInfo.time)));
+    const titleKeyShared = sharedKeys.has(voteInfo.requestKey);
+    const linkable = requestThreadIds
+      ? requestThreadIds.length === 1
+      : currentThreadId
+      ? !titleKeyShared &&
+        namedThreadIds?.length === 1 &&
+        voteInfo.requestKey !==
+          makeKey(MISSING_DISCORD_TITLE_FALLBACK, voteInfo.time)
+      : !(titleKeyShared && !voteInfo.requestThreadKey);
     const threadIds = currentThreadId
       ? [currentThreadId]
       : voteInfo.legacyQuestion

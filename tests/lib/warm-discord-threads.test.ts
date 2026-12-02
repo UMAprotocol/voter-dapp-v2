@@ -1,10 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { IncomingMessage, ServerResponse } from "http";
-import { Socket } from "net";
 import { BigNumber } from "ethers";
 import { formatBytes32String, keccak256 } from "ethers/lib/utils";
 import { NextApiRequest, NextApiResponse } from "next";
-import { PriceRequestT } from "types";
+import { PriceRequestT, VoteDiscussionT } from "types";
 import { decodeHexString, encodeHexString } from "helpers/web3/decodeHexString";
 
 const cache = vi.hoisted(() => new Map<string, unknown>());
@@ -57,14 +55,41 @@ vi.mock("lib/l2-ancillary-data", async (importOriginal) => ({
 }));
 
 import { getActiveVotes } from "web3";
-import { createRequestHash, fetchBridgedEventsAt } from "lib/l2-ancillary-data";
-import { createSnowflakeFromTimestamp, makeKey } from "lib/discord-utils";
+import {
+  createRequestHash,
+  fetchBridgedEventsAt,
+  getThreadRequestId,
+} from "lib/l2-ancillary-data";
+import {
+  createSnowflakeFromTimestamp,
+  makeKey,
+  makeRequestThreadKey,
+} from "lib/discord-utils";
 import { evidenceRationalDiscordChannelId } from "constant/voting/discord";
 import {
   getCachedProcessedThread,
   getCachedThreadIdMap,
 } from "pages/api/discord-thread/_utils";
 import handler from "pages/api/cron/warm-discord-threads";
+import discordThreadHandler from "pages/api/discord-thread";
+
+function threadRequestId(
+  vote: Pick<PriceRequestT, "identifier" | "time" | "ancillaryData"> &
+    Partial<Pick<PriceRequestT, "ancillaryDataL2">>
+) {
+  const requestId = getThreadRequestId({ ...vote, time: String(vote.time) });
+  expect(requestId).toBeDefined();
+  return String(requestId);
+}
+
+// Discussions of votes with a request ID are cached under its key.
+function cachedDiscussion(
+  vote: Parameters<typeof threadRequestId>[0]
+): ReturnType<typeof getCachedProcessedThread> {
+  return getCachedProcessedThread(
+    makeRequestThreadKey(vote.time, threadRequestId(vote))
+  );
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -189,7 +214,11 @@ it("preserves a named thread link when Discord redacts every message", async () 
   const response = { status: vi.fn().mockReturnThis(), json: vi.fn() };
   await handler({} as NextApiRequest, response as unknown as NextApiResponse);
   expect(
-    await getCachedProcessedThread(makeKey("Will it rain?", time))
+    await cachedDiscussion({
+      identifier: formatBytes32String("YES_OR_NO_QUERY"),
+      time,
+      ancillaryData: "0x",
+    })
   ).toEqual({
     identifier: formatBytes32String("YES_OR_NO_QUERY"),
     time,
@@ -235,9 +264,11 @@ it("matches governance threads named after their Contentful title", async () => 
   });
   const response = { status: vi.fn().mockReturnThis(), json: vi.fn() };
   await handler({} as NextApiRequest, response as unknown as NextApiResponse);
-  const discussion = await getCachedProcessedThread(
-    makeKey("Refund burned bonds", time)
-  );
+  const discussion = await cachedDiscussion({
+    identifier: formatBytes32String("Admin 217"),
+    time,
+    ancillaryData: "0x",
+  });
   expect(discussion?.thread[0].message).toContain("Refund looks right");
   expect(discussion?.threadId).toBe(id);
 });
@@ -274,7 +305,13 @@ it("finds threads older than a week for votes requested before then", async () =
   const response = { status: vi.fn().mockReturnThis(), json: vi.fn() };
   await handler({} as NextApiRequest, response as unknown as NextApiResponse);
   expect(
-    (await getCachedProcessedThread(makeKey("Will it rain?", time)))?.threadId
+    (
+      await cachedDiscussion({
+        identifier: formatBytes32String("YES_OR_NO_QUERY"),
+        time,
+        ancillaryData: "0x",
+      })
+    )?.threadId
   ).toBe(id);
 });
 
@@ -345,46 +382,40 @@ it.each([false, true])(
     });
     const response = { status: vi.fn().mockReturnThis(), json: vi.fn() };
     await handler({} as NextApiRequest, response as unknown as NextApiResponse);
-    expect(
-      (await getCachedProcessedThread(makeKey(title, time)))?.threadId
-    ).toBe(id);
+    expect((await cachedDiscussion(vote))?.threadId).toBe(id);
   }
 );
 
-it("withholds the link when two votes share the cached title key", async () => {
+it("serves each same-title, same-time vote its own discussion through the API", async () => {
   const time = 1791500000;
   const prefix = `Will it rain in ${"a very long place name ".repeat(4)}`;
   const identifier = formatBytes32String("YES_OR_NO_QUERY");
   const fixtures = ["today?", "tomorrow?"].map((day, index) => {
     const title = `${prefix}${day}`;
     const ancillaryData = encodeHexString(`q:${title},rules:Yes if rain.`);
-    const hash = createRequestHash({
-      identifier,
-      time: String(time),
-      ancillaryData,
-    }).slice(2, 10);
-    const id = createSnowflakeFromTimestamp(Date.now() - (2 - index) * 1000);
-    const vote: PriceRequestT = {
+    const vote = {
       identifier,
       decodedIdentifier: "YES_OR_NO_QUERY",
       time,
-      timeMilliseconds: time * 1000,
-      timeAsDate: new Date(time * 1000),
       ancillaryData,
       ancillaryDataL2: ancillaryData,
       decodedAncillaryData: `q:${title},rules:Yes if rain.`,
-      uniqueKey: `vote-${index}`,
-      isV1: false,
-      rollCount: 0,
-      revealedVoteByAddress: {},
-    };
+    } as PriceRequestT;
+    const requestId = threadRequestId(vote);
+    const id = createSnowflakeFromTimestamp(Date.now() - (2 - index) * 1000);
     return {
       title,
       vote,
+      requestId,
+      id,
+      comment: `Rain ${day}`,
       message: {
         id,
         content: "",
-        thread: { id, name: `${title.slice(0, 75)}... - ${time}-${hash}` },
+        thread: {
+          id,
+          name: `${title.slice(0, 75)}... - ${time}-${requestId.slice(2, 10)}`,
+        },
       },
     };
   });
@@ -400,36 +431,46 @@ it("withholds the link when two votes share the cached title key", async () => {
       Response.json(
         channelId === evidenceRationalDiscordChannelId
           ? fixtures.map(({ message }) => message).reverse()
-          : []
+          : fixtures
+              .filter(({ id }) => id === channelId)
+              .map(({ id, comment }) => ({
+                id,
+                content: comment,
+                author: { id: "7", username: "voter", avatar: null },
+                timestamp: new Date().toISOString(),
+              }))
       )
     );
   });
-  const request = Object.assign(new IncomingMessage(new Socket()), {
-    query: {},
-    cookies: {},
-    body: undefined,
-    env: {},
-  });
-  const json = vi.fn();
-  const status = vi.fn();
-  const response = Object.assign(new ServerResponse(request), {
-    send: vi.fn(),
-    json,
-    status,
-    redirect: vi.fn(),
-    setDraftMode: vi.fn(),
-    setPreviewData: vi.fn(),
-    clearPreviewData: vi.fn(),
-    revalidate: vi.fn(),
-  });
-  status.mockReturnValue(response);
-  await handler(request, response);
-  expect(json).toHaveBeenCalledWith(
-    expect.objectContaining({ processed: 2, skipped: 0, errors: 0 })
+  await handler(
+    {} as NextApiRequest,
+    {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    } as unknown as NextApiResponse
   );
-  const discussion = await getCachedProcessedThread(
-    makeKey(fixtures[0].title, time)
-  );
-  expect(discussion).toBeDefined();
-  expect(discussion?.threadId).toBeUndefined();
+
+  for (const { title, requestId, id, comment } of fixtures) {
+    const response = {
+      setHeader: vi.fn().mockReturnThis(),
+      status: vi.fn().mockReturnThis(),
+      send: vi.fn(),
+    };
+    await discordThreadHandler(
+      {
+        query: {
+          identifier: "YES_OR_NO_QUERY",
+          title,
+          time: String(time),
+          requestId,
+        },
+      } as unknown as NextApiRequest,
+      response as unknown as NextApiResponse
+    );
+    const [discussion] = response.send.mock.lastCall as [VoteDiscussionT];
+    expect(discussion.threadId).toBe(id);
+    expect(discussion.thread.map(({ message }) => message.trim())).toEqual([
+      comment,
+    ]);
+  }
 });

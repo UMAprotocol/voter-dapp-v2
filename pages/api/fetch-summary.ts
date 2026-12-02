@@ -3,6 +3,8 @@ import { Redis } from "@upstash/redis";
 import * as ss from "superstruct";
 import { OutcomeData, SummaryResponse } from "types/summary";
 import { isDiscordSummaryDisabled } from "helpers/disabledSummaries";
+import { getSummaryCacheKeys } from "lib/discord-utils";
+import { ThreadRequestId } from "types";
 import { validateQueryParams } from "./_utils/validation";
 import { handleApiError, HttpError } from "./_utils/errors";
 
@@ -51,6 +53,7 @@ const QueryParamsSchema = ss.object({
   time: ss.string(),
   identifier: ss.string(),
   title: ss.string(),
+  requestId: ss.optional(ThreadRequestId),
 });
 
 export default async function handler(
@@ -65,7 +68,7 @@ export default async function handler(
 
   try {
     // Validate request query parameters
-    const { time, identifier, title } = validateQueryParams(
+    const { time, identifier, title, requestId } = validateQueryParams(
       req.query,
       QueryParamsSchema
     );
@@ -74,18 +77,26 @@ export default async function handler(
     const redis = Redis.fromEnv();
 
     // Create cache key using the primary parameters only (must match update-summary)
-    const cacheKey = `discord-summary:${time}:${identifier}:${title}`;
+    const { cacheKey, titleKey } = getSummaryCacheKeys(
+      time,
+      identifier,
+      title,
+      requestId
+    );
 
     // Check if this summary is disabled
-    if (isDiscordSummaryDisabled(cacheKey)) {
+    if (isDiscordSummaryDisabled(titleKey)) {
       throw new HttpError({
         statusCode: 403,
         msg: "Discord summary is disabled for this market.",
       });
     }
 
-    // Get cached data
-    const cachedData = await redis.get<CacheData>(cacheKey);
+    // Get cached data; summaries generated before request-scoped keys
+    // existed are only under the title key.
+    const cachedData =
+      (await redis.get<CacheData>(cacheKey)) ??
+      (cacheKey !== titleKey ? await redis.get<CacheData>(titleKey) : null);
 
     if (!cachedData) {
       throw new HttpError({

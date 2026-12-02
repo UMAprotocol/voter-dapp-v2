@@ -328,11 +328,16 @@ export const VoteDiscussionT = ss.type({
 });
 export type VoteDiscussionT = ss.Infer<typeof VoteDiscussionT>;
 
+export const ThreadRequestId = ss.pattern(ss.string(), /^0x[0-9a-fA-F]{64}$/);
+
 export const L1Request = ss.object({
   time: ss.coerce(ss.number(), ss.union([ss.string(), ss.number()]), (value) =>
     Number(value)
   ),
   identifier: ss.string(),
   title: ss.string(),
+  // From getThreadRequestId: scopes cached discussions and summaries to one
+  // request, since sibling markets can share a title and timestamp.
+  requestId: ss.optional(ThreadRequestId),
 });
 export type L1Request = ss.Infer<typeof L1Request>;

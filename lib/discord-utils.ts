@@ -74,3 +74,18 @@ export function extractValidateTitleAndTimestamp(msg?: string): string | null {
   // use "title-timestamp" to find thread
   return isTimeValid(time) ? makeKey(title, time) : null;
 }
+
+// Summaries are scoped like discussions. The title key predates request IDs:
+// it stays the read fallback and the key DISABLED_DISCORD_SUMMARY lists.
+export function getSummaryCacheKeys(
+  time: string | number,
+  identifier: string,
+  title: string,
+  requestId?: string
+) {
+  const titleKey = `discord-summary:${String(time)}:${identifier}:${title}`;
+  const cacheKey = requestId
+    ? `discord-summary:${makeRequestThreadKey(time, requestId)}`
+    : titleKey;
+  return { cacheKey, titleKey };
+}

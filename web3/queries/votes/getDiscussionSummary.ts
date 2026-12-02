@@ -10,6 +10,7 @@ export async function getDiscussionSummary(
     time: l1Request.time,
     identifier: l1Request.identifier,
     title: l1Request.title,
+    ...(l1Request.requestId && { requestId: l1Request.requestId }),
   });
 
   const response = await fetch(`/api/fetch-summary?${params}`);
@@ -39,6 +40,7 @@ export async function triggerSummaryGeneration(
     time: l1Request.time,
     identifier: l1Request.identifier,
     title: l1Request.title,
+    ...(l1Request.requestId && { requestId: l1Request.requestId }),
   });
 
   try {

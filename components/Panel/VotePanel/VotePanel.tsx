@@ -1,5 +1,5 @@
 import removeMarkdown from "remove-markdown";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Tabs } from "components";
 import { config, decodeHexString, getClaimTitle } from "helpers";
@@ -17,6 +17,7 @@ import {
 } from "hooks";
 import { useOptimisticGovernorData } from "hooks/queries/votes/useOptimisticGovernorData";
 import { VoteT } from "types";
+import { getThreadRequestId } from "lib/l2-ancillary-data";
 import { PanelFooter } from "../PanelFooter";
 import { PanelTitle } from "../PanelTitle";
 import { Details } from "./Details";
@@ -152,6 +153,10 @@ export function VotePanel({ content }: Props) {
     : "";
 
   const voteOrigin = isOptimisticGovernorVote ? "OSnap" : origin;
+  const requestId = useMemo(
+    () => getThreadRequestId({ ...content, time: String(time) }),
+    [content, time]
+  );
   const {
     data: discussion,
     isFetching: discussionLoading,
@@ -160,6 +165,7 @@ export function VotePanel({ content }: Props) {
     identifier: decodedIdentifier,
     time,
     title,
+    requestId,
   });
   const { data: claim } = useAssertionClaim({
     time,
