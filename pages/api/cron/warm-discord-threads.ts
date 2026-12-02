@@ -9,7 +9,8 @@ import {
 } from "helpers/voting/getVoteMetaData";
 import { computeRoundId } from "helpers/voting/voteTiming";
 import { getUmipDataByIdentifier } from "lib/contentful";
-import { makeKey } from "lib/discord-utils";
+import { makeKey, makeRequestThreadKey } from "lib/discord-utils";
+import { getThreadRequestId } from "lib/l2-ancillary-data";
 import { parseQuestionAncillaryData } from "lib/question-ancillary-data";
 import { matchesLegacyQuestionThread } from "lib/legacy-question-thread";
 import {
@@ -29,6 +30,7 @@ const logError = (msg: string, err?: unknown) =>
 
 interface VoteInfo {
   requestKey: string;
+  requestThreadKey?: string;
   identifier: string;
   time: number;
   legacyQuestion?: PriceRequestT;
@@ -73,8 +75,14 @@ async function buildVoteInfos(votes: PriceRequestT[]): Promise<VoteInfo[]> {
       title,
       vote.decodedIdentifier
     );
+    const threadRequestId = getThreadRequestId({
+      ...vote,
+      time: String(vote.time),
+    });
     return {
       requestKey: makeKey(discordTitle, vote.time),
+      requestThreadKey:
+        threadRequestId && makeRequestThreadKey(vote.time, threadRequestId),
       identifier: vote.identifier,
       time: vote.time,
       legacyQuestion: parseQuestionAncillaryData(vote.decodedAncillaryData)
@@ -145,7 +153,7 @@ async function processVoteThread(
   voteInfo: VoteInfo,
   threadId: string,
   verifyLegacy = false,
-  unambiguous = true
+  linkable = true
 ): Promise<number | null> {
   const { messages } = await getDiscordMessagesPaginated(threadId);
   if (
@@ -161,12 +169,15 @@ async function processVoteThread(
     identifier: voteInfo.identifier,
     time: voteInfo.time,
     thread: processedMessages,
-    // Legacy matches were verified above using their announcement. Ordinary
-    // title collisions are not enough evidence to publish a specific link.
-    threadId: verifyLegacy || unambiguous ? threadId : undefined,
+    threadId: linkable ? threadId : undefined,
   };
 
-  await setCachedProcessedThread(voteInfo.requestKey, voteDiscussion);
+  // Request-scoped so sibling markets sharing a title and timestamp keep
+  // their own discussions; votes without a request ID use the title key.
+  await setCachedProcessedThread(
+    voteInfo.requestThreadKey ?? voteInfo.requestKey,
+    voteDiscussion
+  );
   return processedMessages.length;
 }
 
@@ -176,9 +187,31 @@ async function processAllVotes(
 ): Promise<ProcessingResult> {
   const result: ProcessingResult = { processed: 0, skipped: 0, errors: [] };
   const skippedKeys: string[] = [];
+  // Votes sharing a title key cannot tell its threads apart, and those
+  // without a request ID also share its processed-cache entry.
+  const sharedKeys = new Set(
+    voteInfos
+      .map(({ requestKey }) => requestKey)
+      .filter((key, index, keys) => keys.indexOf(key) !== index)
+  );
 
   for (const voteInfo of voteInfos) {
-    const currentThreadId = threadIdMap[voteInfo.requestKey]?.at(-1);
+    const requestThreadIds = voteInfo.requestThreadKey
+      ? threadIdMap[voteInfo.requestThreadKey]
+      : undefined;
+    const namedThreadIds = requestThreadIds ?? threadIdMap[voteInfo.requestKey];
+    const currentThreadId = namedThreadIds?.at(-1);
+    // Legacy matches are verified against their announcement. Ordinary title
+    // collisions are not enough evidence to publish a specific link.
+    const titleKeyShared = sharedKeys.has(voteInfo.requestKey);
+    const linkable = requestThreadIds
+      ? requestThreadIds.length === 1
+      : currentThreadId
+      ? !titleKeyShared &&
+        namedThreadIds?.length === 1 &&
+        voteInfo.requestKey !==
+          makeKey(MISSING_DISCORD_TITLE_FALLBACK, voteInfo.time)
+      : !(titleKeyShared && !voteInfo.requestThreadKey);
     const threadIds = currentThreadId
       ? [currentThreadId]
       : voteInfo.legacyQuestion
@@ -199,9 +232,7 @@ async function processAllVotes(
           voteInfo,
           threadId,
           !currentThreadId,
-          threadIdMap[voteInfo.requestKey]?.length === 1 &&
-            voteInfo.requestKey !==
-              makeKey(MISSING_DISCORD_TITLE_FALLBACK, voteInfo.time)
+          linkable
         );
         if (processed !== null) break;
       }

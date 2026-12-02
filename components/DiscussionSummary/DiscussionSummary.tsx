@@ -1,5 +1,7 @@
 import { useDiscussionSummary } from "hooks/queries/votes/useDiscussionSummary";
 import { VoteT } from "types";
+import { useMemo } from "react";
+import { getThreadRequestId } from "lib/l2-ancillary-data";
 import Robot from "public/assets/icons/robot.svg";
 import { OutcomeData } from "types";
 import { PanelContentWrapper } from "components/Panel/VotePanel/VotePanel";
@@ -168,12 +170,16 @@ function processSummaryText(text: string) {
 }
 
 export function DiscussionSummary({ query, bulletins }: Props) {
+  const requestId = useMemo(
+    () => getThreadRequestId({ ...query, time: String(query.time) }),
+    [query]
+  );
   const {
     data: summaryData,
     isLoading,
     isError,
     isGenerating,
-  } = useDiscussionSummary(query);
+  } = useDiscussionSummary({ ...query, requestId });
   const { options } = query;
 
   // Format the generated timestamp

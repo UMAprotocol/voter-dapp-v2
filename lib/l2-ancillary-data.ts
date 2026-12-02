@@ -12,6 +12,7 @@ import { decodeHexString, encodeHexString } from "helpers/web3/decodeHexString";
 // moved to lib/deeplink-matching so pure consumers can import it without the
 // provider config this module needs; re-exported for existing callers
 import {
+  decodeAncillaryDataSafe,
   extractMaybeAncillaryDataFields,
   hasL2AncillaryDataStamp,
 } from "lib/deeplink-matching";
@@ -139,6 +140,33 @@ export function createRequestHash(
       [request.identifier, request.time, request.ancillaryData]
     )
   );
+}
+
+// Discord threads are named after the request ID the requesting chain sees:
+// VotingV2's for Ethereum requests, the childRequestId for bridged ones. The
+// latter hashes the original child ancillary data, which resolution returns
+// with the stamp's childRequester/childChainId still appended. Strip those and
+// trust the result only if it hashes to the stamp's ancillaryDataHash.
+export function getThreadRequestId(
+  request: ResolveAncillaryDataRequest & { ancillaryDataL2?: string }
+): string | undefined {
+  const { ancillaryDataHash, childRequester, childChainId } =
+    extractMaybeAncillaryDataFields(
+      decodeAncillaryDataSafe(request.ancillaryData) ?? ""
+    );
+  if (!ancillaryDataHash || !childRequester || !childChainId) {
+    return createRequestHash(request);
+  }
+
+  const suffix = `,childRequester:${childRequester},childChainId:${childChainId}`;
+  const resolved = decodeAncillaryDataSafe(request.ancillaryDataL2 ?? null);
+  if (!resolved?.endsWith(suffix)) return undefined;
+
+  const childData = encodeHexString(resolved.slice(0, -suffix.length));
+  if (keccak256(childData) !== `0x${ancillaryDataHash.toLowerCase()}`) {
+    return undefined;
+  }
+  return createRequestHash({ ...request, ancillaryData: childData });
 }
 
 export async function resolveAncillaryData(

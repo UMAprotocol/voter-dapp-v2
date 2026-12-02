@@ -8,7 +8,12 @@ import {
 } from "web3/queries/votes/getDiscussionSummary";
 import { useEffect, useRef, useState } from "react";
 
-export function useDiscussionSummary({ identifier, time, title }: L1Request) {
+export function useDiscussionSummary({
+  identifier,
+  time,
+  title,
+  requestId,
+}: L1Request) {
   const [isGenerating, setIsGenerating] = useState(false);
   const generationTriggeredRef = useRef(false);
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -17,8 +22,8 @@ export function useDiscussionSummary({ identifier, time, title }: L1Request) {
   const MAX_POLLING_TIME = 60000; // 60 seconds max polling
 
   const query = useQuery({
-    queryKey: [discussionSummaryKey, identifier, time, title],
-    queryFn: () => getDiscussionSummary({ identifier, time, title }),
+    queryKey: [discussionSummaryKey, identifier, time, title, requestId],
+    queryFn: () => getDiscussionSummary({ identifier, time, title, requestId }),
     onSuccess: (data) => {
       // If we received valid data or disabled state, stop generating/polling
       if (data && data !== null && data !== "disabled") {
@@ -54,7 +59,7 @@ export function useDiscussionSummary({ identifier, time, title }: L1Request) {
         setIsGenerating(true);
         pollingStartTimeRef.current = Date.now();
 
-        triggerSummaryGeneration({ identifier, time, title })
+        triggerSummaryGeneration({ identifier, time, title, requestId })
           .then(() => {
             if (!hasReceivedDataRef.current) {
               pollingIntervalRef.current = setInterval(() => {
@@ -107,7 +112,7 @@ export function useDiscussionSummary({ identifier, time, title }: L1Request) {
     hasReceivedDataRef.current = false;
     pollingStartTimeRef.current = null;
     setIsGenerating(false);
-  }, [identifier, time, title]);
+  }, [identifier, time, title, requestId]);
 
   useEffect(() => {
     // If we already have data or disabled state, mark it and don't do anything else
@@ -135,7 +140,7 @@ export function useDiscussionSummary({ identifier, time, title }: L1Request) {
       pollingStartTimeRef.current = Date.now();
 
       // Trigger summary generation
-      triggerSummaryGeneration({ identifier, time, title })
+      triggerSummaryGeneration({ identifier, time, title, requestId })
         .then(() => {
           // Only start polling if we still don't have data
           if (!hasReceivedDataRef.current) {
@@ -176,7 +181,15 @@ export function useDiscussionSummary({ identifier, time, title }: L1Request) {
         clearInterval(pollingIntervalRef.current);
       }
     };
-  }, [query.data, query.isFetched, identifier, time, title, query.refetch]);
+  }, [
+    query.data,
+    query.isFetched,
+    identifier,
+    time,
+    title,
+    requestId,
+    query.refetch,
+  ]);
 
   return {
     ...query,

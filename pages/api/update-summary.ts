@@ -9,6 +9,8 @@ import {
   OpenAIJsonResponse,
 } from "types/summary";
 import { isDiscordSummaryDisabled } from "helpers/disabledSummaries";
+import { getSummaryCacheKeys } from "lib/discord-utils";
+import { ThreadRequestId } from "types";
 import { validateQueryParams } from "./_utils/validation";
 import { handleApiError, HttpError } from "./_utils/errors";
 import { getBaseUrl } from "helpers/util/http";
@@ -748,6 +750,7 @@ const QueryParamsSchema = ss.object({
   time: ss.string(),
   identifier: ss.string(),
   title: ss.string(),
+  requestId: ss.optional(ThreadRequestId),
 });
 
 export default async function handler(
@@ -760,7 +763,7 @@ export default async function handler(
 
   try {
     // Validate request query parameters
-    const { time, identifier, title } = validateQueryParams(
+    const { time, identifier, title, requestId } = validateQueryParams(
       req.query,
       QueryParamsSchema
     );
@@ -839,6 +842,7 @@ export default async function handler(
     umaUrl.searchParams.set("time", time);
     umaUrl.searchParams.set("identifier", identifier);
     umaUrl.searchParams.set("title", title);
+    if (requestId) umaUrl.searchParams.set("requestId", requestId);
 
     const umaResponse = await fetch(umaUrl.toString());
 
@@ -936,10 +940,15 @@ export default async function handler(
       : promptVersion;
 
     // Create standard cache key using the primary parameters only (ignore ignored-user list)
-    const cacheKey = `discord-summary:${time}:${identifier}:${title}`;
+    const { cacheKey, titleKey } = getSummaryCacheKeys(
+      time,
+      identifier,
+      title,
+      requestId
+    );
 
     // Check if this summary is disabled
-    if (isDiscordSummaryDisabled(cacheKey)) {
+    if (isDiscordSummaryDisabled(titleKey)) {
       throw new HttpError({
         statusCode: 403,
         msg: "Discord summary generation is disabled for this market.",

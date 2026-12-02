@@ -6,7 +6,7 @@ import {
   getCachedProcessedThread,
   getCachedThreadIdMap,
 } from "./_utils";
-import { makeKey } from "lib/discord-utils";
+import { makeKey, makeRequestThreadKey } from "lib/discord-utils";
 import { validateQueryParams } from "../_utils/validation";
 import {
   MISSING_DISCORD_TITLE_FALLBACK,
@@ -23,21 +23,29 @@ export default async function handler(
   response: NextApiResponse
 ) {
   try {
-    const { time, title, identifier } = validateQueryParams(
+    const { time, title, identifier, requestId } = validateQueryParams(
       request.query,
       DiscordThreadRequestBody
     );
 
     const effectiveTitle = resolveDiscordThreadTitle(title, identifier);
-    const requestKey = makeKey(effectiveTitle, time);
+    const titleKey = makeKey(effectiveTitle, time);
+    const requestThreadKey = requestId && makeRequestThreadKey(time, requestId);
+    const requestKey = requestThreadKey ?? titleKey;
 
-    // Fetch from Redis cache (populated by cron job)
-    const cachedData = await getCachedProcessedThread(requestKey);
+    // Fetch from Redis cache (populated by cron job). Discussions cached before
+    // request-scoped keys existed are only under the title key.
+    const cachedData =
+      (requestThreadKey &&
+        (await getCachedProcessedThread(requestThreadKey))) ||
+      (await getCachedProcessedThread(titleKey));
     let threadId = cachedData?.threadId;
 
-    // Older processed caches do not contain IDs. Thread names remain readable
-    // when Discord withholds message content, so the map can still supply a link.
-    if (!threadId && effectiveTitle !== MISSING_DISCORD_TITLE_FALLBACK) {
+    // A cached discussion without an ID means the warmer could not tell this
+    // vote's thread apart (e.g. two votes share the title key), so only fall
+    // back to the map when nothing is cached. Thread names remain readable when
+    // Discord withholds message content, so the map can still supply a link.
+    if (!cachedData && effectiveTitle !== MISSING_DISCORD_TITLE_FALLBACK) {
       try {
         const localMetadataOnly =
           process.env.NODE_ENV === "development" &&
@@ -45,7 +53,10 @@ export default async function handler(
         const mapping = localMetadataOnly
           ? await buildThreadIdMap()
           : await getCachedThreadIdMap();
-        const candidates = mapping?.threadIdMap[requestKey] ?? [];
+        const candidates =
+          (requestThreadKey && mapping?.threadIdMap[requestThreadKey]) ||
+          mapping?.threadIdMap[titleKey] ||
+          [];
         if (candidates.length === 1 && /^\d{17,20}$/.test(candidates[0])) {
           threadId = candidates[0];
         }

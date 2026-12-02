@@ -7,7 +7,8 @@ import {
 } from "helpers/voting/getVoteMetaData";
 import { computeRoundId } from "helpers/voting/voteTiming";
 import { getUmipDataByIdentifier } from "lib/contentful";
-import { makeKey } from "lib/discord-utils";
+import { makeKey, makeRequestThreadKey } from "lib/discord-utils";
+import { getThreadRequestId } from "lib/l2-ancillary-data";
 import { getCachedProcessedThread } from "../discord-thread/_utils";
 import { getBaseUrl } from "helpers/util/http";
 import { promiseAllWithConcurrency } from "helpers/util/promiseConcurrency";
@@ -16,6 +17,7 @@ const CONCURRENCY = 3;
 
 interface VoteInfo {
   requestKey: string;
+  requestId?: string;
   identifier: string;
   time: number;
   title: string;
@@ -95,9 +97,17 @@ export default async function handler(
         title,
         vote.decodedIdentifier
       );
-      const requestKey = makeKey(discordTitle, vote.time);
+      const requestId = getThreadRequestId({
+        ...vote,
+        time: String(vote.time),
+      });
+      // Same key warm-discord-threads writes: request-scoped when possible.
+      const requestKey = requestId
+        ? makeRequestThreadKey(vote.time, requestId)
+        : makeKey(discordTitle, vote.time);
       return {
         requestKey,
+        requestId,
         identifier: vote.identifier,
         time: vote.time,
         title: discordTitle,
@@ -140,6 +150,9 @@ export default async function handler(
         updateUrl.searchParams.set("time", voteInfo.time.toString());
         updateUrl.searchParams.set("identifier", voteInfo.identifier);
         updateUrl.searchParams.set("title", voteInfo.title);
+        if (voteInfo.requestId) {
+          updateUrl.searchParams.set("requestId", voteInfo.requestId);
+        }
 
         const updateResponse = await fetch(updateUrl.toString());
 
