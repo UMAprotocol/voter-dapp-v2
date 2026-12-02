@@ -281,6 +281,46 @@ describe("derivePolymarketV2RuleHistory", () => {
     expect(stillText?.complete).toBe(true);
   });
 
+  it("applies updates to V2 rules without text res_data", () => {
+    const clarified = description + "\n\nClarification.";
+    const { res_data: _omitted, ...withoutResData } = {
+      ...rules,
+      type: undefined,
+    };
+    const missing = derivePolymarketV2RuleHistory(
+      JSON.stringify(withoutResData) + stamp,
+      [update({ description: clarified })]
+    );
+    expect(missing?.complete).toBe(true);
+    expect(missing?.updates).toEqual([
+      expect.objectContaining({
+        status: "applied",
+        description: { kind: "appended", addendum: "Clarification." },
+      }),
+    ]);
+    expect(missing?.effective.description).toBe(clarified);
+
+    // Non-Type-1 rules whose res_data isn't text (unsupported shape).
+    const nonText = derivePolymarketV2RuleHistory(
+      JSON.stringify({ ...rules, type: 2 }) + stamp,
+      [
+        update({ description: clarified }),
+        update({
+          res_data: [
+            [0, "No"],
+            [1, "Yes"],
+          ],
+        }),
+      ]
+    );
+    expect(nonText?.complete).toBe(true);
+    expect(nonText?.updates.map(({ status }) => status)).toEqual([
+      "applied",
+      "applied",
+    ]);
+    expect(nonText?.effective.description).toBe(clarified);
+  });
+
   it("reports whether any update changed something", () => {
     expect(derive(update({ description }))?.hasChanges).toBe(false);
     expect(

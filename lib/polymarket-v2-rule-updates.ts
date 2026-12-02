@@ -254,13 +254,15 @@ export function derivePolymarketV2RuleHistory(
       parsePolymarketV2AncillaryData(JSON.stringify(mergedFields) + stamp);
     // Type 1 vote options come from res_data, so an update that breaks it
     // cannot be mapped onto the options being voted on. Text res_data must
-    // stay text, or the resolution data would silently become blank.
+    // stay text, or the resolution data would silently become blank; rules
+    // without text res_data are left as they are.
     if (
       !mergedFields ||
       !parsed ||
       (original.outcomes
         ? !parsed.outcomes
-        : typeof mergedFields.res_data !== "string")
+        : typeof originalFields.res_data === "string" &&
+          typeof mergedFields.res_data !== "string")
     ) {
       complete = false;
       return { status: "unreadable" };
