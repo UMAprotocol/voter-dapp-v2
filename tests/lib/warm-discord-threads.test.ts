@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { IncomingMessage, ServerResponse } from "http";
+import { Socket } from "net";
 import { BigNumber } from "ethers";
 import { formatBytes32String, keccak256 } from "ethers/lib/utils";
 import { NextApiRequest, NextApiResponse } from "next";
@@ -348,3 +350,86 @@ it.each([false, true])(
     ).toBe(id);
   }
 );
+
+it("withholds the link when two votes share the cached title key", async () => {
+  const time = 1791500000;
+  const prefix = `Will it rain in ${"a very long place name ".repeat(4)}`;
+  const identifier = formatBytes32String("YES_OR_NO_QUERY");
+  const fixtures = ["today?", "tomorrow?"].map((day, index) => {
+    const title = `${prefix}${day}`;
+    const ancillaryData = encodeHexString(`q:${title},rules:Yes if rain.`);
+    const hash = createRequestHash({
+      identifier,
+      time: String(time),
+      ancillaryData,
+    }).slice(2, 10);
+    const id = createSnowflakeFromTimestamp(Date.now() - (2 - index) * 1000);
+    const vote: PriceRequestT = {
+      identifier,
+      decodedIdentifier: "YES_OR_NO_QUERY",
+      time,
+      timeMilliseconds: time * 1000,
+      timeAsDate: new Date(time * 1000),
+      ancillaryData,
+      ancillaryDataL2: ancillaryData,
+      decodedAncillaryData: `q:${title},rules:Yes if rain.`,
+      uniqueKey: `vote-${index}`,
+      isV1: false,
+      rollCount: 0,
+      revealedVoteByAddress: {},
+    };
+    return {
+      title,
+      vote,
+      message: {
+        id,
+        content: "",
+        thread: { id, name: `${title.slice(0, 75)}... - ${time}-${hash}` },
+      },
+    };
+  });
+  expect(makeKey(fixtures[0].title, time)).toBe(
+    makeKey(fixtures[1].title, time)
+  );
+  vi.mocked(getActiveVotes).mockResolvedValue(
+    Object.fromEntries(fixtures.map(({ vote }, index) => [index, vote]))
+  );
+  vi.stubGlobal("fetch", (input: string) => {
+    const channelId = new URL(input).pathname.split("/")[4];
+    return Promise.resolve(
+      Response.json(
+        channelId === evidenceRationalDiscordChannelId
+          ? fixtures.map(({ message }) => message).reverse()
+          : []
+      )
+    );
+  });
+  const request = Object.assign(new IncomingMessage(new Socket()), {
+    query: {},
+    cookies: {},
+    body: undefined,
+    env: {},
+  });
+  const json = vi.fn();
+  const status = vi.fn();
+  const response = Object.assign(new ServerResponse(request), {
+    send: vi.fn(),
+    json,
+    status,
+    redirect: vi.fn(),
+    setDraftMode: vi.fn(),
+    setPreviewData: vi.fn(),
+    clearPreviewData: vi.fn(),
+    revalidate: vi.fn(),
+  });
+  status.mockReturnValue(response);
+  await handler(request, response);
+  expect(json).toHaveBeenCalledWith(
+    expect.objectContaining({ processed: 2, skipped: 0, errors: 0 })
+  );
+  const discussion = await getCachedProcessedThread(
+    makeKey(fixtures[0].title, time)
+  );
+  expect(discussion).toBeDefined();
+  expect(discussion?.threadId).toBeUndefined();
+});

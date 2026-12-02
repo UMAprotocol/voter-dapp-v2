@@ -153,7 +153,7 @@ async function processVoteThread(
   voteInfo: VoteInfo,
   threadId: string,
   verifyLegacy = false,
-  unambiguous = true
+  linkable = true
 ): Promise<number | null> {
   const { messages } = await getDiscordMessagesPaginated(threadId);
   if (
@@ -169,9 +169,7 @@ async function processVoteThread(
     identifier: voteInfo.identifier,
     time: voteInfo.time,
     thread: processedMessages,
-    // Legacy matches were verified above using their announcement. Ordinary
-    // title collisions are not enough evidence to publish a specific link.
-    threadId: verifyLegacy || unambiguous ? threadId : undefined,
+    threadId: linkable ? threadId : undefined,
   };
 
   await setCachedProcessedThread(voteInfo.requestKey, voteDiscussion);
@@ -184,6 +182,13 @@ async function processAllVotes(
 ): Promise<ProcessingResult> {
   const result: ProcessingResult = { processed: 0, skipped: 0, errors: [] };
   const skippedKeys: string[] = [];
+  // Discussions are cached and served by title key alone, so votes sharing
+  // one overwrite each other and the cached link may be another vote's.
+  const sharedKeys = new Set(
+    voteInfos
+      .map(({ requestKey }) => requestKey)
+      .filter((key, index, keys) => keys.indexOf(key) !== index)
+  );
 
   for (const voteInfo of voteInfos) {
     const requestThreadIds = voteInfo.requestThreadKey
@@ -191,6 +196,16 @@ async function processAllVotes(
       : undefined;
     const namedThreadIds = requestThreadIds ?? threadIdMap[voteInfo.requestKey];
     const currentThreadId = namedThreadIds?.at(-1);
+    // Legacy matches are verified against their announcement. Ordinary title
+    // collisions are not enough evidence to publish a specific link.
+    const linkable =
+      !sharedKeys.has(voteInfo.requestKey) &&
+      (!currentThreadId ||
+        (requestThreadIds
+          ? requestThreadIds.length === 1
+          : namedThreadIds?.length === 1 &&
+            voteInfo.requestKey !==
+              makeKey(MISSING_DISCORD_TITLE_FALLBACK, voteInfo.time)));
     const threadIds = currentThreadId
       ? [currentThreadId]
       : voteInfo.legacyQuestion
@@ -211,11 +226,7 @@ async function processAllVotes(
           voteInfo,
           threadId,
           !currentThreadId,
-          requestThreadIds
-            ? requestThreadIds.length === 1
-            : namedThreadIds?.length === 1 &&
-                voteInfo.requestKey !==
-                  makeKey(MISSING_DISCORD_TITLE_FALLBACK, voteInfo.time)
+          linkable
         );
         if (processed !== null) break;
       }
