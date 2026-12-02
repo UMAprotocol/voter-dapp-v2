@@ -3,6 +3,7 @@ import {
   type RawBulletin,
 } from "../contracts/createPolymarketBulletin";
 import { ethers, utils } from "ethers";
+import type { PolymarketV2RuleUpdate } from "lib/polymarket-v2-rule-updates";
 import assert from "assert";
 import {
   decodeHexString,
@@ -39,6 +40,8 @@ function cleanAncillaryData(ancillaryHex: string): string {
 export type Bulletin = {
   timestamp: number;
   update: string;
+  /** Readable form of a Polymarket V2 rule update; absent for V1. */
+  v2?: PolymarketV2RuleUpdate;
 };
 
 function formatBulletinUpdates(

@@ -12,6 +12,7 @@ import {
   useAssertionClaim,
   useDelegationContext,
   usePanelContext,
+  usePolymarketBulletins,
   useVotesContext,
   useWalletContext,
 } from "hooks";
@@ -29,6 +30,7 @@ import removeMarkdown from "remove-markdown";
 import { DropdownItemT } from "types";
 import { VoteListItemProps } from "./shared.types";
 import { useMultipleValuesVote } from "hooks/inputs/useMultipleValuesVote";
+import { comparePolymarketV2Outcomes } from "lib/polymarket-v2-rule-updates";
 
 export function useVoteListItem({
   vote,
@@ -80,6 +82,17 @@ export function useVoteListItem({
     rollCount,
     assertionId,
   } = vote;
+  // Display only: the dropdown keeps the original labels and values, but warns
+  // when Polymarket's updated rules label those values differently.
+  const { data: polymarketUpdates } = usePolymarketBulletins(
+    origin === "Polymarket V2" && showVoteInput()
+      ? vote.ancillaryDataL2
+      : undefined,
+    decodedIdentifier
+  );
+  const outcomeChanges = comparePolymarketV2Outcomes(
+    polymarketUpdates?.v2Rules
+  );
   const isMultipleValuesVote = decodedIdentifier === "MULTIPLE_VALUES";
   const dropdownOptions = isMultipleValuesVote
     ? multipleInputProps.dropdownOptions
@@ -367,6 +380,7 @@ export function useVoteListItem({
     timeAsDate,
     showVoteInput,
     selectVote,
+    outcomeChanges,
     options,
     dropdownOptions,
     getExistingOrSelectedVoteFromOptions,

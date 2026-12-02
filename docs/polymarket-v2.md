@@ -42,9 +42,55 @@ re-requests and linked reporter IDs sharing that identity; no event scanning
 or separate alias lookup is needed. Original rules must not be replaced with
 updated text when constructing this key or the DVM commit/reveal payload.
 
-The original description remains visible alongside the ordered updates, whose
-full text is preserved. Failed reads produce a visible warning, never a
-successful empty history. Responses are not cached.
+The route returns every update verbatim. Failed reads produce a visible
+warning, never a successful empty history. Responses are not cached.
+
+### Displaying updates
+
+Each update is a full replacement of the rules JSON: supplied `title`,
+`description`, `res_data` and `product_spec` fields replace the previous
+values, omitted fields keep them, and updates apply in chain order. Polymarket
+usually copies the whole description and appends a clarification, so showing
+the update text as published repeats the rules as escaped JSON.
+
+`lib/polymarket-v2-rule-updates.ts` applies the updates in the browser (from
+`usePolymarketBulletins`) and compares each one with the version before it.
+Descriptions are compared word by word, ignoring whitespace and typographic
+quote and dash variants:
+
+- A pure append shows only the added text.
+- Edits followed by new text, where the end of the previous description still
+  matches, show a word diff of the edits plus the added text.
+- Anything else shows a word diff of the whole description. No addendum is
+  guessed.
+
+Title, outcome label (`res_data`) and product specification changes are listed
+as explicit changes. An update that is not valid rules JSON, that would leave
+Type 1 `res_data` unusable, or that replaces text `res_data` with a non-text
+value, is shown as published; derivation stops there, the
+Details tab shows the original rules with a warning, and later updates show
+their own fields without a comparison.
+
+The Details tab shows the effective rules when at least one update changed
+something: a "Rules updated by Polymarket" note (with the new title, if it
+changed), the description with edits marked and appended clarifications left in
+the update list rather than repeated, and a toggle for the original rules.
+Updates that change nothing show no note.
+
+When outcome labels change, Details names each outcome by p-code and value, for
+example `P1 (0): Yes — originally No`, and marks outcomes an update removed or
+added. The vote dropdown and quick-vote buttons keep the original labels, so
+they show a warning listing the updated labels by p-code; a swapped label would
+otherwise point voters at the wrong option. The values sent are unchanged.
+
+Word diffs skip the shared leading and trailing words before running the LCS,
+so a local edit to a long description stays cheap. The derivation runs in the
+query's `select`, so the 30-second refetch only recomputes when the updates
+change. The Details and Discord tabs share the same update list.
+V1 bulletins are unchanged.
+
+This is display only. Commit/reveal, vote hashing, vote values, the vote options
+and the `getRequestRulesUpdates` key always use the original ancillary data.
 
 No OTB database dependency, service token, deployment start block, or additional
 environment variable is required. The only prerequisite is a working Polygon
