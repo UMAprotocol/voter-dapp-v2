@@ -10,7 +10,7 @@ import {
 import { computeRoundId } from "helpers/voting/voteTiming";
 import { getUmipDataByIdentifier } from "lib/contentful";
 import { makeKey, makeRequestThreadKey } from "lib/discord-utils";
-import { createRequestHash } from "lib/l2-ancillary-data";
+import { getThreadRequestId } from "lib/l2-ancillary-data";
 import { parseQuestionAncillaryData } from "lib/question-ancillary-data";
 import { matchesLegacyQuestionThread } from "lib/legacy-question-thread";
 import {
@@ -30,7 +30,7 @@ const logError = (msg: string, err?: unknown) =>
 
 interface VoteInfo {
   requestKey: string;
-  requestThreadKey: string;
+  requestThreadKey?: string;
   identifier: string;
   time: number;
   legacyQuestion?: PriceRequestT;
@@ -75,13 +75,14 @@ async function buildVoteInfos(votes: PriceRequestT[]): Promise<VoteInfo[]> {
       title,
       vote.decodedIdentifier
     );
+    const threadRequestId = getThreadRequestId({
+      ...vote,
+      time: String(vote.time),
+    });
     return {
       requestKey: makeKey(discordTitle, vote.time),
-      // VotingV2's request ID is computed over the raw (L1) ancillary data.
-      requestThreadKey: makeRequestThreadKey(
-        vote.time,
-        createRequestHash({ ...vote, time: String(vote.time) })
-      ),
+      requestThreadKey:
+        threadRequestId && makeRequestThreadKey(vote.time, threadRequestId),
       identifier: vote.identifier,
       time: vote.time,
       legacyQuestion: parseQuestionAncillaryData(vote.decodedAncillaryData)
@@ -185,7 +186,9 @@ async function processAllVotes(
   const skippedKeys: string[] = [];
 
   for (const voteInfo of voteInfos) {
-    const requestThreadIds = threadIdMap[voteInfo.requestThreadKey];
+    const requestThreadIds = voteInfo.requestThreadKey
+      ? threadIdMap[voteInfo.requestThreadKey]
+      : undefined;
     const namedThreadIds = requestThreadIds ?? threadIdMap[voteInfo.requestKey];
     const currentThreadId = namedThreadIds?.at(-1);
     const threadIds = currentThreadId

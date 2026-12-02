@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { BigNumber } from "ethers";
-import { formatBytes32String } from "ethers/lib/utils";
+import { formatBytes32String, keccak256 } from "ethers/lib/utils";
 import { NextApiRequest, NextApiResponse } from "next";
 import { PriceRequestT } from "types";
-import { encodeHexString } from "helpers/web3/decodeHexString";
+import { decodeHexString, encodeHexString } from "helpers/web3/decodeHexString";
 
 const cache = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("@upstash/redis", () => ({
@@ -276,48 +276,75 @@ it("finds threads older than a week for votes requested before then", async () =
   ).toBe(id);
 });
 
-it("matches threads named with the DVM request ID instead of the title", async () => {
-  const time = 1791500000;
-  const title = `Will it rain in ${"a very long place name ".repeat(4)}today?`;
-  const vote = {
-    identifier: formatBytes32String("YES_OR_NO_QUERY"),
-    decodedIdentifier: "YES_OR_NO_QUERY",
-    time,
-    ancillaryData: encodeHexString(`q:${title},rules:Yes if rain.`),
-    decodedAncillaryData: `q:${title},rules:Yes if rain.`,
-  } as PriceRequestT;
-  const hash = createRequestHash({ ...vote, time: String(time) }).slice(2, 10);
-  const id = createSnowflakeFromTimestamp(Date.now() - 2000);
-  const legacyId = createSnowflakeFromTimestamp(Date.now() - 1000);
-  vi.mocked(getActiveVotes).mockResolvedValue({ vote });
-  vi.stubGlobal("fetch", (input: string) => {
-    const channelId = new URL(input).pathname.split("/")[4];
-    return Promise.resolve(
-      Response.json(
-        channelId === evidenceRationalDiscordChannelId
-          ? [
-              // A newer same-title legacy thread must not win over the hash.
-              {
-                id: legacyId,
-                content: "",
-                thread: { id: legacyId, name: `${title} - ${time}` },
-              },
-              {
-                id,
-                content: "",
-                thread: {
-                  id,
-                  name: `${title.slice(0, 75)}... - ${time}-${hash}`,
-                },
-              },
-            ]
-          : []
-      )
+it.each([false, true])(
+  "matches threads named with the request ID instead of the title (bridged: %s)",
+  async (bridged) => {
+    const time = 1791500000;
+    const title = `Will it rain in ${"a very long place name ".repeat(
+      4
+    )}today?`;
+    const identifier = formatBytes32String("YES_OR_NO_QUERY");
+    const childData = encodeHexString(
+      `q:${title},rules:Yes if rain.,ooRequester:${"d".repeat(40)}`
     );
-  });
-  const response = { status: vi.fn().mockReturnThis(), json: vi.fn() };
-  await handler({} as NextApiRequest, response as unknown as NextApiResponse);
-  expect((await getCachedProcessedThread(makeKey(title, time)))?.threadId).toBe(
-    id
-  );
-});
+    // Bridged votes carry the compressed stamp on mainnet and the resolved
+    // child data, with childRequester/childChainId re-appended, as L2 data.
+    const stamp = `,childRequester:${"c".repeat(40)},childChainId:137`;
+    const ancillaryData = bridged
+      ? encodeHexString(
+          `ancillaryDataHash:${keccak256(childData).slice(
+            2
+          )},childBlockNumber:100,childOracle:${"b".repeat(40)}${stamp}`
+        )
+      : childData;
+    const vote = {
+      identifier,
+      decodedIdentifier: "YES_OR_NO_QUERY",
+      time,
+      ancillaryData,
+      ancillaryDataL2: bridged
+        ? encodeHexString(`${decodeHexString(childData)}${stamp}`)
+        : ancillaryData,
+      decodedAncillaryData: `q:${title},rules:Yes if rain.`,
+    } as PriceRequestT;
+    // The bots hash the requesting chain's bytes: the child data when bridged.
+    const hash = createRequestHash({
+      identifier,
+      time: String(time),
+      ancillaryData: childData,
+    }).slice(2, 10);
+    const id = createSnowflakeFromTimestamp(Date.now() - 2000);
+    const legacyId = createSnowflakeFromTimestamp(Date.now() - 1000);
+    vi.mocked(getActiveVotes).mockResolvedValue({ vote });
+    vi.stubGlobal("fetch", (input: string) => {
+      const channelId = new URL(input).pathname.split("/")[4];
+      return Promise.resolve(
+        Response.json(
+          channelId === evidenceRationalDiscordChannelId
+            ? [
+                // A newer same-title legacy thread must not win over the hash.
+                {
+                  id: legacyId,
+                  content: "",
+                  thread: { id: legacyId, name: `${title} - ${time}` },
+                },
+                {
+                  id,
+                  content: "",
+                  thread: {
+                    id,
+                    name: `${title.slice(0, 75)}... - ${time}-${hash}`,
+                  },
+                },
+              ]
+            : []
+        )
+      );
+    });
+    const response = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await handler({} as NextApiRequest, response as unknown as NextApiResponse);
+    expect(
+      (await getCachedProcessedThread(makeKey(title, time)))?.threadId
+    ).toBe(id);
+  }
+);
