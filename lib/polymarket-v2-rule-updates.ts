@@ -165,6 +165,26 @@ function compareDescriptions(
   return { kind: "edited", diff };
 }
 
+// Removes earlier clarifications that still end the description word for word,
+// newest first, so they are not shown both in the description and as updates.
+// A clarification that was edited or removed no longer matches and is kept.
+function stripAddenda(text: string, addenda: string[]) {
+  let tokens: string[] = tokenizeWords(text);
+  for (let index = addenda.length - 1; index >= 0; index -= 1) {
+    const addendum = tokenizeWords(addenda[index]).map(normalizeWord);
+    const start = tokens.length - addendum.length;
+    if (
+      start <= 0 ||
+      !addendum.every(
+        (key, offset) => normalizeWord(tokens[start + offset]) === key
+      )
+    )
+      continue;
+    tokens = tokens.slice(0, start);
+  }
+  return tokens.join("").trim();
+}
+
 function fieldChange(previous: string, next: string) {
   return sameWords(previous, next) ? undefined : { previous, next };
 }
@@ -206,6 +226,7 @@ export function derivePolymarketV2RuleHistory(
   let fields = originalFields;
   let current = originalVersion;
   let baseDescription = originalVersion.description;
+  const addenda: string[] = [];
   let complete = true;
 
   const results = updates.map((text): PolymarketV2RuleUpdate => {
@@ -232,14 +253,17 @@ export function derivePolymarketV2RuleHistory(
       current.description,
       next.description
     );
-    if (description.kind === "edited")
-      baseDescription = description.addendum
+    if (description.kind === "appended") addenda.push(description.addendum);
+    if (description.kind === "edited") {
+      const edited = description.addendum
         ? description.diff
             .filter(({ kind }) => kind !== "removed")
             .map(({ text }) => text)
             .join("")
-            .trim()
         : next.description;
+      baseDescription = stripAddenda(edited, addenda);
+      if (description.addendum) addenda.push(description.addendum);
+    }
 
     const result: PolymarketV2RuleUpdate = {
       status: "applied",

@@ -195,6 +195,27 @@ describe("derivePolymarketV2RuleHistory", () => {
     expect(history?.baseDescription).toBe(description);
   });
 
+  it("keeps earlier clarifications out of the description after a later edit", () => {
+    const first = description + "\n\nClarification one.";
+    const edited = first.replace("June 1, 2026", "June 8, 2026");
+    const history = derive(
+      update({ description: first }),
+      update({ description: edited + "\n\nClarification two." }),
+      update({ description: edited.replace("official", "league's") })
+    );
+    expect(history?.updates[1]).toMatchObject({
+      description: { kind: "edited", addendum: "Clarification two." },
+    });
+    expect(history?.updates[2]).toMatchObject({
+      description: { kind: "edited" },
+    });
+    expect(history?.baseDescription).toBe(
+      description
+        .replace("June 1, 2026", "June 8, 2026")
+        .replace("official", "league's")
+    );
+  });
+
   it("keeps unreadable updates raw and stops deriving effective rules after them", () => {
     const history = derive(
       update({ description: description + "\n\nFirst." }),

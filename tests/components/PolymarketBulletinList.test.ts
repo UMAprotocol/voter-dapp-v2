@@ -34,6 +34,30 @@ describe("BulletinList", () => {
     expect(text).not.toContain("The primary resolution source");
   });
 
+  it("shows edits as a shortened word diff and lists outcome changes", () => {
+    const rules = JSON.parse(
+      kju.ancillaryData.slice(0, kju.ancillaryData.lastIndexOf("}") + 1)
+    ) as { description: string };
+    const edited = rules.description.replace("terrestrial", "land");
+    const update = JSON.stringify({
+      description: edited,
+      res_data: [
+        [0, "No"],
+        [1, "Yes"],
+        [0.5, "50-50"],
+      ],
+    });
+    const history = derivePolymarketV2RuleHistory(kju.ancillaryData, [update]);
+    const html = render([{ timestamp: 1, update, v2: history?.updates[0] }]);
+    expect(html).toContain("<del");
+    expect(html).toContain("terrestrial");
+    expect(html).toContain("land");
+    expect(html).toContain("…");
+    expect(decode(html)).toContain("Outcomes changed:");
+    expect(decode(html)).toContain("50-50");
+    expect(decode(html)).not.toContain('"res_data"');
+  });
+
   it("shows unreadable V2 updates and V1 bulletins as published", () => {
     const text = decode(
       render([

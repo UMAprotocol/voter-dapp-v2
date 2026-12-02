@@ -9,6 +9,7 @@ import type {
   PolymarketV2FieldChange,
   PolymarketV2RuleUpdate,
 } from "lib/polymarket-v2-rule-updates";
+import { diffWords } from "lib/text-diff";
 import { TextDiff } from "./TextDiff";
 
 export const BulletinList = ({ bulletins }: { bulletins: Bulletin[] }) => (
@@ -94,7 +95,7 @@ function V2RuleUpdate({
             Polymarket edited the description. Removed text is struck through
             and added text is highlighted.
           </BulletinNote>
-          <TextDiff segments={description.diff} />
+          <TextDiff segments={description.diff} collapse />
         </>
       )}
       {description.kind === "appended" && (
@@ -121,9 +122,9 @@ function FieldChange({
   change: PolymarketV2FieldChange;
 }) {
   return (
-    <BulletinNote>
-      <strong>{label} changed:</strong>{" "}
-      <del>{change.previous || "(empty)"}</del> → {change.next || "(empty)"}
+    <BulletinNote as="div">
+      <strong>{label} changed:</strong>
+      <TextDiff segments={diffWords(change.previous, change.next)} />
     </BulletinNote>
   );
 }
