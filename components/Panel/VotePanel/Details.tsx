@@ -1,7 +1,14 @@
 import { formatPolymarketProposedOutcome } from "lib/polymarket-proposed-outcome";
 import { parsePolymarketV2AncillaryData } from "lib/polymarket-v2";
 import { diffWords } from "lib/text-diff";
-import { Button, PanelErrorBanner, BulletinList, TextDiff } from "components";
+import { comparePolymarketV2Outcomes } from "lib/polymarket-v2-rule-updates";
+import {
+  Button,
+  PanelErrorBanner,
+  BulletinList,
+  TextDiff,
+  describeOutcomeChange,
+} from "components";
 import {
   getOracleTypeDisplayName,
   supportedChains,
@@ -89,7 +96,8 @@ export function Details(query: VoteT) {
   const v2Rules = polymarketUpdates?.v2Rules;
   // Display only: votes always use the original ancillary data and options.
   const updatedRules =
-    v2Rules?.complete && v2Rules.updates.length > 0 ? v2Rules : undefined;
+    v2Rules?.complete && v2Rules.hasChanges ? v2Rules : undefined;
+  const outcomeChanges = comparePolymarketV2Outcomes(updatedRules);
   const rulesDiffer = Boolean(
     updatedRules &&
       (updatedRules.titleChanged ||
@@ -161,16 +169,19 @@ export function Details(query: VoteT) {
         : undefined,
     [originalDescription, updatedRules]
   );
-  const optionLabels = options?.map(({ label, secondaryLabel }) => {
-    const updated =
-      updatedRules?.outcomesChanged &&
-      updatedRules.effective.outcomes?.find(
+  // With changed outcome labels, name each option by p-code and value so a
+  // swapped label can't be mistaken for the original option.
+  const optionLabels = options && [
+    ...options.map(({ label, secondaryLabel }) => {
+      const change = outcomeChanges?.find(
         ({ code }) => code === secondaryLabel
-      )?.label;
-    return updated && updated !== label
-      ? `${updated} (originally ${label})`
-      : label;
-  });
+      );
+      return change ? describeOutcomeChange(change) : label;
+    }),
+    ...(outcomeChanges ?? [])
+      .filter(({ status }) => status === "added")
+      .map(describeOutcomeChange),
+  ];
   const links = [
     makeAsserterLink(),
     umipOrUppLink,
@@ -490,6 +501,13 @@ export function Details(query: VoteT) {
               <OptionsItem key={label}>{label}</OptionsItem>
             ))}
           </OptionsList>
+          {outcomeChanges && (
+            <Text role="alert">
+              <Strong>Outcome labels were changed by a rule update.</Strong> The
+              vote options still show the original labels, so match them by
+              P-code. The value each option sends is unchanged.
+            </Text>
+          )}
         </SectionWrapper>
       )}
       <SectionWrapper>

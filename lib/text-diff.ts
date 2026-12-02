@@ -63,38 +63,55 @@ export const diffWords = (before: string, after: string): DiffSegment[] => {
     if (a.length) push(segments, "same", a.join(""));
     return segments;
   }
-  if ((a.length + 1) * (b.length + 1) > MAX_CELLS) {
-    if (a.length) push(segments, "removed", a.join(""));
-    if (b.length) push(segments, "added", b.join(""));
-    return separated(segments);
+  // Shared leading and trailing words are unchanged; run the LCS only on the
+  // middle so a local edit to a long description stays cheap.
+  let start = 0;
+  while (start < a.length && start < b.length && aKeys[start] === bKeys[start])
+    start += 1;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && aKeys[endA - 1] === bKeys[endB - 1]) {
+    endA -= 1;
+    endB -= 1;
   }
-  const width = b.length + 1;
-  const lcs = new Uint32Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i -= 1) {
-    for (let j = b.length - 1; j >= 0; j -= 1) {
-      lcs[i * width + j] =
-        aKeys[i] === bKeys[j]
-          ? lcs[(i + 1) * width + j + 1] + 1
-          : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
+  if (start) push(segments, "same", a.slice(0, start).join(""));
+  const midA = a.slice(start, endA);
+  const midB = b.slice(start, endB);
+  const midAKeys = aKeys.slice(start, endA);
+  const midBKeys = bKeys.slice(start, endB);
+  if ((midA.length + 1) * (midB.length + 1) > MAX_CELLS) {
+    if (midA.length) push(segments, "removed", midA.join(""));
+    if (midB.length) push(segments, "added", midB.join(""));
+  } else {
+    const width = midB.length + 1;
+    const lcs = new Uint32Array((midA.length + 1) * width);
+    for (let i = midA.length - 1; i >= 0; i -= 1) {
+      for (let j = midB.length - 1; j >= 0; j -= 1) {
+        lcs[i * width + j] =
+          midAKeys[i] === midBKeys[j]
+            ? lcs[(i + 1) * width + j + 1] + 1
+            : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < midA.length || j < midB.length) {
+      if (i < midA.length && j < midB.length && midAKeys[i] === midBKeys[j]) {
+        push(segments, "same", midA[i]);
+        i += 1;
+        j += 1;
+      } else if (
+        j >= midB.length ||
+        (i < midA.length && lcs[(i + 1) * width + j] >= lcs[i * width + j + 1])
+      ) {
+        push(segments, "removed", midA[i]);
+        i += 1;
+      } else {
+        push(segments, "added", midB[j]);
+        j += 1;
+      }
     }
   }
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && aKeys[i] === bKeys[j]) {
-      push(segments, "same", a[i]);
-      i += 1;
-      j += 1;
-    } else if (
-      j >= b.length ||
-      (i < a.length && lcs[(i + 1) * width + j] >= lcs[i * width + j + 1])
-    ) {
-      push(segments, "removed", a[i]);
-      i += 1;
-    } else {
-      push(segments, "added", b[j]);
-      j += 1;
-    }
-  }
+  if (endA < a.length) push(segments, "same", a.slice(endA).join(""));
   return separated(segments);
 };

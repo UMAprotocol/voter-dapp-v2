@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import kju from "./fixtures/polymarket-v2-kju-rule-update.json";
-import { derivePolymarketV2RuleHistory } from "lib/polymarket-v2-rule-updates";
+import {
+  comparePolymarketV2Outcomes,
+  derivePolymarketV2RuleHistory,
+} from "lib/polymarket-v2-rule-updates";
 import { parsePolymarketV2AncillaryData } from "lib/polymarket-v2";
-import { diffWords } from "lib/text-diff";
+import { diffWords, type DiffSegment } from "lib/text-diff";
 
 const stamp =
   ",ooRequester:53703dd6129d723066b6362510e5ae2fecd48218,childRequester:2c0367a9db231ddebd88a94b4f6461a6e47c58b1,childChainId:137";
@@ -255,9 +258,136 @@ describe("derivePolymarketV2RuleHistory", () => {
     }
   });
 
+  it("treats a non-string res_data as unreadable when the original res_data is text", () => {
+    const textRules = { ...rules, type: undefined, res_data: "p1: 0, p2: 1." };
+    const history = derivePolymarketV2RuleHistory(
+      JSON.stringify(textRules) + stamp,
+      [
+        update({
+          res_data: [
+            [0, "No"],
+            [1, "Yes"],
+          ],
+        }),
+      ]
+    );
+    expect(history?.complete).toBe(false);
+    expect(history?.updates).toEqual([{ status: "unreadable" }]);
+    expect(history?.effective.resData).toBe("p1: 0, p2: 1.");
+    const stillText = derivePolymarketV2RuleHistory(
+      JSON.stringify(textRules) + stamp,
+      [update({ res_data: "p1: 0, p2: 1, p3: 0.5." })]
+    );
+    expect(stillText?.complete).toBe(true);
+  });
+
+  it("reports whether any update changed something", () => {
+    expect(derive(update({ description }))?.hasChanges).toBe(false);
+    expect(
+      derive(update({ title: rules.title }), update({ product_spec: "" }))
+        ?.hasChanges
+    ).toBe(false);
+    expect(derive(update({ title: "New?" }))?.hasChanges).toBe(true);
+  });
+
+  it("compares outcome labels by p-code, including swaps and removals", () => {
+    expect(
+      comparePolymarketV2Outcomes(derive(update({ title: "New?" })))
+    ).toBeUndefined();
+    const swapped = comparePolymarketV2Outcomes(
+      derive(
+        update({
+          res_data: [
+            [0, "Yes"],
+            [1, "No"],
+          ],
+        })
+      )
+    );
+    expect(swapped).toEqual([
+      {
+        code: "p1",
+        value: "0",
+        label: "Yes",
+        originalLabel: "No",
+        status: "relabeled",
+      },
+      {
+        code: "p2",
+        value: "1",
+        label: "No",
+        originalLabel: "Yes",
+        status: "relabeled",
+      },
+      {
+        code: "p3",
+        value: "0.5",
+        label: "cancel",
+        status: "removed",
+        originalLabel: "cancel",
+      },
+    ]);
+    const added = comparePolymarketV2Outcomes(
+      derivePolymarketV2RuleHistory(
+        JSON.stringify({ ...rules, res_data: rules.res_data.slice(0, 2) }) +
+          stamp,
+        [update({ res_data: rules.res_data })]
+      )
+    );
+    expect(added?.find(({ code }) => code === "p3")?.status).toBe("added");
+    // Incomplete histories never claim a label change.
+    expect(
+      comparePolymarketV2Outcomes(
+        derive(
+          update({
+            res_data: [
+              [0, "Yes"],
+              [1, "No"],
+            ],
+          }),
+          "bad"
+        )
+      )
+    ).toBeUndefined();
+  });
+
   it("returns undefined for non-V2 ancillary data", () => {
     expect(
       derivePolymarketV2RuleHistory("q: title: Old style", ["x"])
     ).toBeUndefined();
+  });
+});
+
+describe("diffWords", () => {
+  const join = (segments: DiffSegment[]) =>
+    segments.map(({ kind, text }) => `${kind}:${text}`);
+
+  it("diffs only the changed middle of long texts", () => {
+    const words = Array.from({ length: 6000 }, (_, index) => `w${index}`);
+    const before = words.join(" ");
+    const after = before.replace("w3000 ", "changed inserted ");
+    // 6001 x 6002 word pairs would exceed the LCS cell cap without trimming.
+    const segments = diffWords(before, after);
+    expect(segments.filter(({ kind }) => kind !== "same")).toEqual([
+      { kind: "removed", text: "w3000 " },
+      { kind: "added", text: "changed inserted " },
+    ]);
+    expect(
+      segments
+        .filter(({ kind }) => kind !== "removed")
+        .map(({ text }) => text)
+        .join("")
+    ).toBe(after);
+  });
+
+  it("keeps separators between the trimmed prefix, middle and suffix", () => {
+    expect(join(diffWords("a b c d", "a x c d"))).toEqual([
+      "same:a ",
+      "removed:b ",
+      "added:x ",
+      "same:c d",
+    ]);
+    expect(join(diffWords("a b", "a b c"))).toEqual(["same:a b ", "added:c"]);
+    expect(join(diffWords("a b c", "b c"))).toEqual(["removed:a ", "same:b c"]);
   });
 });

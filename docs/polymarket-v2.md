@@ -65,16 +65,28 @@ quote and dash variants:
   guessed.
 
 Title, outcome label (`res_data`) and product specification changes are listed
-as explicit changes. An update that is not valid rules JSON, or that would leave
-Type 1 `res_data` unusable, is shown as published; derivation stops there, the
+as explicit changes. An update that is not valid rules JSON, that would leave
+Type 1 `res_data` unusable, or that replaces text `res_data` with a non-text
+value, is shown as published; derivation stops there, the
 Details tab shows the original rules with a warning, and later updates show
 their own fields without a comparison.
 
-The Details tab shows the effective rules when updates exist: a "Rules updated
-by Polymarket" note (with the new title, if it changed), the description with
-edits marked and appended clarifications left in the update list rather than
-repeated, effective outcome labels next to the original ones, and a toggle for
-the original rules. The Details and Discord tabs share the same update list.
+The Details tab shows the effective rules when at least one update changed
+something: a "Rules updated by Polymarket" note (with the new title, if it
+changed), the description with edits marked and appended clarifications left in
+the update list rather than repeated, and a toggle for the original rules.
+Updates that change nothing show no note.
+
+When outcome labels change, Details names each outcome by p-code and value, for
+example `P1 (0): Yes — originally No`, and marks outcomes an update removed or
+added. The vote dropdown and quick-vote buttons keep the original labels, so
+they show a warning listing the updated labels by p-code; a swapped label would
+otherwise point voters at the wrong option. The values sent are unchanged.
+
+Word diffs skip the shared leading and trailing words before running the LCS,
+so a local edit to a long description stays cheap. The derivation runs in the
+query's `select`, so the 30-second refetch only recomputes when the updates
+change. The Details and Discord tabs share the same update list.
 V1 bulletins are unchanged.
 
 This is display only. Commit/reveal, vote hashing, vote values, the vote options

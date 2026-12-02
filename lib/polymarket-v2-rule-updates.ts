@@ -81,9 +81,20 @@ export type PolymarketV2RuleHistory = {
   baseDescription: string;
   /** Effective text in the same shape as the original Details description. */
   displayDescription: string;
+  /** At least one applied update changed a field; false if all were no-ops. */
+  hasChanges: boolean;
   titleChanged: boolean;
   descriptionChanged: boolean;
   outcomesChanged: boolean;
+};
+
+export type PolymarketV2OutcomeChange = {
+  code: string;
+  value: string;
+  label: string;
+  /** Set when the update changed or removed this outcome's label. */
+  originalLabel?: string;
+  status: "unchanged" | "relabeled" | "removed" | "added";
 };
 
 type Fields = Record<string, unknown>;
@@ -242,8 +253,15 @@ export function derivePolymarketV2RuleHistory(
       mergedFields &&
       parsePolymarketV2AncillaryData(JSON.stringify(mergedFields) + stamp);
     // Type 1 vote options come from res_data, so an update that breaks it
-    // cannot be mapped onto the options being voted on.
-    if (!mergedFields || !parsed || (original.outcomes && !parsed.outcomes)) {
+    // cannot be mapped onto the options being voted on. Text res_data must
+    // stay text, or the resolution data would silently become blank.
+    if (
+      !mergedFields ||
+      !parsed ||
+      (original.outcomes
+        ? !parsed.outcomes
+        : typeof mergedFields.res_data !== "string")
+    ) {
       complete = false;
       return { status: "unreadable" };
     }
@@ -291,8 +309,45 @@ export function derivePolymarketV2RuleHistory(
     updates: results,
     baseDescription,
     displayDescription,
+    hasChanges: results.some(
+      (result) =>
+        result.status === "applied" &&
+        (result.description.kind !== "unchanged" ||
+          Boolean(result.title || result.resolution || result.productSpec))
+    ),
     titleChanged: !sameWords(originalVersion.title, current.title),
     descriptionChanged: !sameWords(original.description, displayDescription),
     outcomesChanged: !sameWords(originalVersion.resData, current.resData),
   };
+}
+
+/**
+ * Compares Type 1 outcome labels before and after the updates, by p-code.
+ * Returns undefined when there is nothing to compare or nothing changed.
+ * Vote values never change; only the labels Polymarket attaches to them.
+ */
+export function comparePolymarketV2Outcomes(
+  history: PolymarketV2RuleHistory | undefined
+): PolymarketV2OutcomeChange[] | undefined {
+  const before = history?.original.outcomes;
+  const after = history?.effective.outcomes;
+  if (!history?.complete || !before || !after) return undefined;
+  const codes = [
+    ...new Set([...before, ...after].map(({ code }) => code)),
+  ].sort();
+  const changes = codes.flatMap((code): PolymarketV2OutcomeChange[] => {
+    const previous = before.find((outcome) => outcome.code === code);
+    const next = after.find((outcome) => outcome.code === code);
+    if (!next)
+      return previous
+        ? [{ ...previous, originalLabel: previous.label, status: "removed" }]
+        : [];
+    if (!previous) return [{ ...next, status: "added" }];
+    return sameWords(previous.label, next.label)
+      ? [{ ...next, status: "unchanged" }]
+      : [{ ...next, originalLabel: previous.label, status: "relabeled" }];
+  });
+  return changes.some(({ status }) => status !== "unchanged")
+    ? changes
+    : undefined;
 }
