@@ -58,6 +58,36 @@ describe("BulletinList", () => {
     expect(decode(html)).not.toContain('"res_data"');
   });
 
+  it("links URLs in appended clarifications and description diffs", () => {
+    const history = derivePolymarketV2RuleHistory(
+      kju.ancillaryData,
+      kju.updates.map(({ update }) => update)
+    );
+    const html = render(
+      kju.updates.map((b, i) => ({ ...b, v2: history?.updates[i] }))
+    );
+    expect(html).toContain(
+      'href="https://www.france24.com/en/live-news/20261201-north-korea-s-kim-jong-un-in-china-for-state-visit-with-xi"'
+    );
+    expect(html).toContain('rel="noreferrer"');
+    // The closing parenthesis is not part of the link.
+    expect(html).toMatch(/xi<\/a>\)/);
+  });
+
+  it("shows the update as published when it changes a field it cannot render", () => {
+    const rules = JSON.parse(
+      kju.ancillaryData.slice(0, kju.ancillaryData.lastIndexOf("}") + 1)
+    ) as { title: string };
+    const update = JSON.stringify({ title: rules.title, type: 2 });
+    const history = derivePolymarketV2RuleHistory(kju.ancillaryData, [update]);
+    const text = decode(
+      render([{ timestamp: 1, update, v2: history?.updates[0] }])
+    );
+    expect(text).toContain("This update also changed type");
+    expect(text).toContain('"type":2');
+    expect(text).not.toContain("did not change the rules");
+  });
+
   it("shows unreadable V2 updates and V1 bulletins as published", () => {
     const text = decode(
       render([

@@ -10,7 +10,7 @@ import type {
   PolymarketV2RuleUpdate,
 } from "lib/polymarket-v2-rule-updates";
 import { diffWords } from "lib/text-diff";
-import { TextDiff } from "./TextDiff";
+import { Linkified, TextDiff } from "./TextDiff";
 
 export const BulletinList = ({ bulletins }: { bulletins: Bulletin[] }) => (
   <BulletinWrapper>
@@ -40,7 +40,8 @@ export const BulletinList = ({ bulletins }: { bulletins: Bulletin[] }) => (
 );
 
 // V2 updates replace the whole rules JSON, so show what changed rather than
-// the JSON itself. Unreadable updates are shown exactly as published.
+// the JSON itself. Unreadable updates, and changes the readable form cannot
+// show, are shown exactly as published.
 function V2RuleUpdate({
   update,
   raw,
@@ -76,12 +77,19 @@ function V2RuleUpdate({
         {update.productSpec && (
           <FieldText label="Product specification" value={update.productSpec} />
         )}
+        {update.unshownFields && (
+          <Published fields={update.unshownFields} raw={raw} />
+        )}
       </>
     );
 
-  const { description, title, resolution, productSpec } = update;
+  const { description, title, resolution, productSpec, unshownFields } = update;
   const changed =
-    description.kind !== "unchanged" || title || resolution || productSpec;
+    description.kind !== "unchanged" ||
+    title ||
+    resolution ||
+    productSpec ||
+    unshownFields;
   return (
     <>
       {title && <FieldChange label="Title" change={title} />}
@@ -99,14 +107,19 @@ function V2RuleUpdate({
         </>
       )}
       {description.kind === "appended" && (
-        <BulletinText>{description.addendum}</BulletinText>
+        <BulletinText>
+          <Linkified text={description.addendum} />
+        </BulletinText>
       )}
       {description.kind === "edited" && description.addendum && (
         <>
           <BulletinNote>Added at the end of the description:</BulletinNote>
-          <BulletinText>{description.addendum}</BulletinText>
+          <BulletinText>
+            <Linkified text={description.addendum} />
+          </BulletinText>
         </>
       )}
+      {unshownFields && <Published fields={unshownFields} raw={raw} />}
       {!changed && (
         <BulletinNote>This update did not change the rules.</BulletinNote>
       )}
@@ -126,6 +139,19 @@ function FieldChange({
       <strong>{label} changed:</strong>
       <TextDiff segments={diffWords(change.previous, change.next)} />
     </BulletinNote>
+  );
+}
+
+function Published({ fields, raw }: { fields: string[]; raw: string }) {
+  return (
+    <>
+      <BulletinNote>
+        This update also changed <strong>{fields.join(", ")}</strong>, which
+        can&apos;t be shown as a readable change. The update is shown as
+        published:
+      </BulletinNote>
+      <BulletinText>{raw}</BulletinText>
+    </>
   );
 }
 

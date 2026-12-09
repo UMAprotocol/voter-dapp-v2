@@ -321,6 +321,64 @@ describe("derivePolymarketV2RuleHistory", () => {
     expect(nonText?.effective.description).toBe(clarified);
   });
 
+  it("reports published changes the readable view cannot show", () => {
+    const kjuHistory = derivePolymarketV2RuleHistory(
+      kju.ancillaryData,
+      kju.updates.map(({ update }) => update)
+    );
+    expect(kjuHistory?.updates[0]).toMatchObject({ unshownFields: undefined });
+
+    const typeChange = derive(update({ type: 2, title: rules.title }));
+    expect(typeChange?.updates[0]).toMatchObject({
+      status: "applied",
+      description: { kind: "unchanged" },
+      unshownFields: ["type"],
+    });
+    expect(typeChange?.hasChanges).toBe(true);
+    // The same value again is not a change.
+    expect(
+      derive(
+        update({ type: 2, title: rules.title }),
+        update({ type: 2, title: rules.title })
+      )?.updates[1]
+    ).toMatchObject({ unshownFields: undefined });
+    // Key order and unchanged extra fields are not changes.
+    expect(
+      derive(update({ title: rules.title, integration_id: "123" }))?.updates[0]
+    ).toMatchObject({ unshownFields: undefined });
+
+    // Non-text res_data on a non-Type-1 market renders as blank text on both
+    // sides, so its change is reported as unshown.
+    const nonText = derivePolymarketV2RuleHistory(
+      JSON.stringify({ ...rules, type: 2 }) + stamp,
+      [
+        update({
+          res_data: [
+            [0, "No"],
+            [1, "Yes"],
+          ],
+        }),
+      ]
+    );
+    expect(nonText?.updates[0]).toMatchObject({
+      resolution: undefined,
+      unshownFields: ["res_data"],
+    });
+    expect(nonText?.hasChanges).toBe(true);
+    // A rendered Type 1 outcome change is not.
+    expect(
+      derive(
+        update({
+          res_data: [
+            [0, "No"],
+            [1, "Yes"],
+            [0.5, "50-50"],
+          ],
+        })
+      )?.updates[0]
+    ).toMatchObject({ unshownFields: undefined });
+  });
+
   it("reports whether any update changed something", () => {
     expect(derive(update({ description }))?.hasChanges).toBe(false);
     expect(

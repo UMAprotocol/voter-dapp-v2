@@ -54,6 +54,12 @@ export type PolymarketV2RuleUpdate =
       title?: PolymarketV2FieldChange;
       resolution?: PolymarketV2FieldChange;
       productSpec?: PolymarketV2FieldChange;
+      /**
+       * Published fields this update changed that the readable view cannot
+       * show, such as `type` or non-text `res_data`. When set, the update is
+       * also shown as published.
+       */
+      unshownFields?: string[];
     }
   // Not valid rules JSON: shown as published and stops derivation.
   | { status: "unreadable" }
@@ -65,6 +71,8 @@ export type PolymarketV2RuleUpdate =
       description?: string;
       resolution?: string;
       productSpec?: string;
+      /** Fields other than the rule fields; when set, shown as published. */
+      unshownFields?: string[];
     };
 
 export type PolymarketV2RuleHistory = {
@@ -111,6 +119,41 @@ function parseJson(text: string): Fields | undefined {
   } catch {
     return undefined;
   }
+}
+
+// JSON with object keys sorted, so key order alone never counts as a change.
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const object = asObject(value);
+  if (object)
+    return `{${Object.keys(object)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`)
+      .join(",")}}`;
+  return JSON.stringify(value) ?? "undefined";
+}
+
+// Fields whose published value changed but whose change is not rendered.
+// Text rule fields are always rendered (as a diff or as unchanged when only
+// whitespace or typography differs); non-text res_data is rendered only through
+// its formatted text, and any other field is never applied or rendered.
+function findUnshownFields(
+  update: Fields,
+  previous: Fields,
+  resolutionShown: boolean
+) {
+  const fields = Object.keys(update).filter((field) => {
+    if (canonicalJson(update[field]) === canonicalJson(previous[field]))
+      return false;
+    if (!ruleFields.includes(field)) return true;
+    if (
+      typeof update[field] === "string" &&
+      typeof previous[field] === "string"
+    )
+      return false;
+    return field === "res_data" && !resolutionShown;
+  });
+  return fields.length ? fields : undefined;
 }
 
 function toVersion(parsed: ParsedRules, fields: Fields) {
@@ -215,6 +258,12 @@ function readUnverified(text: string): PolymarketV2RuleUpdate {
         ? resolution
         : JSON.stringify(resolution),
     productSpec: update.product_spec as string | undefined,
+    unshownFields: (() => {
+      const other = Object.keys(update).filter(
+        (field) => !ruleFields.includes(field)
+      );
+      return other.length ? other : undefined;
+    })(),
   };
 }
 
@@ -235,6 +284,9 @@ export function derivePolymarketV2RuleHistory(
 
   const originalVersion = toVersion(original, originalFields);
   let fields = originalFields;
+  // Every published field as last set, including ones the merge ignores, so a
+  // repeated unrendered value is not reported twice.
+  let publishedFields = originalFields;
   let current = originalVersion;
   let baseDescription = originalVersion.description;
   const addenda: string[] = [];
@@ -257,6 +309,7 @@ export function derivePolymarketV2RuleHistory(
     // stay text, or the resolution data would silently become blank; rules
     // without text res_data are left as they are.
     if (
+      !update ||
       !mergedFields ||
       !parsed ||
       (original.outcomes
@@ -285,14 +338,21 @@ export function derivePolymarketV2RuleHistory(
       if (description.addendum) addenda.push(description.addendum);
     }
 
+    const resolution = fieldChange(current.resData, next.resData);
     const result: PolymarketV2RuleUpdate = {
       status: "applied",
       description,
       title: fieldChange(current.title, next.title),
-      resolution: fieldChange(current.resData, next.resData),
+      resolution,
       productSpec: fieldChange(current.productSpec, next.productSpec),
+      unshownFields: findUnshownFields(
+        update,
+        publishedFields,
+        Boolean(resolution)
+      ),
     };
     fields = mergedFields;
+    publishedFields = { ...publishedFields, ...update };
     current = next;
     return result;
   });
@@ -315,7 +375,12 @@ export function derivePolymarketV2RuleHistory(
       (result) =>
         result.status === "applied" &&
         (result.description.kind !== "unchanged" ||
-          Boolean(result.title || result.resolution || result.productSpec))
+          Boolean(
+            result.title ||
+              result.resolution ||
+              result.productSpec ||
+              result.unshownFields
+          ))
     ),
     titleChanged: !sameWords(originalVersion.title, current.title),
     descriptionChanged: !sameWords(original.description, displayDescription),

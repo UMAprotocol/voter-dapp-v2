@@ -291,6 +291,10 @@ export function Details(query: VoteT) {
             {updatedRules.descriptionChanged &&
               "Edits are marked below: removed text is struck through and added text is highlighted. "}
             {updatedRules.outcomesChanged && "The outcome labels changed. "}
+            {updatedRules.updates.some(
+              (update) => update.status === "applied" && update.unshownFields
+            ) &&
+              "Some changes can't be shown here and are shown as published in the update list. "}
             Each update is listed below the description.{" "}
             {rulesDiffer && (
               <ToggleText

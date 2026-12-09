@@ -65,7 +65,11 @@ quote and dash variants:
   guessed.
 
 Title, outcome label (`res_data`) and product specification changes are listed
-as explicit changes. An update that is not valid rules JSON, that would leave
+as explicit changes. A published change that cannot be shown this way, such as a
+new `type` or other non-rule field, or non-text `res_data` that renders as
+blank text, is named and the update is also shown as published, so an update
+is never described as changing nothing when its JSON differs. URLs in diffs and
+appended text are links. An update that is not valid rules JSON, that would leave
 Type 1 `res_data` unusable, or that replaces text `res_data` with a non-text
 value, is shown as published; derivation stops there, the
 Details tab shows the original rules with a warning, and later updates show
