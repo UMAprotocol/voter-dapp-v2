@@ -9,7 +9,11 @@ import {
 } from "helpers/voting/getVoteMetaData";
 import { computeRoundId } from "helpers/voting/voteTiming";
 import { getUmipDataByIdentifier } from "lib/contentful";
-import { makeKey, makeRequestThreadKey } from "lib/discord-utils";
+import {
+  getTimestampFromSnowflake,
+  makeKey,
+  makeRequestThreadKey,
+} from "lib/discord-utils";
 import { getThreadRequestId } from "lib/l2-ancillary-data";
 import { parseQuestionAncillaryData } from "lib/question-ancillary-data";
 import { matchesLegacyQuestionThread } from "lib/legacy-question-thread";
@@ -47,6 +51,15 @@ interface ProcessingResult {
   processed: number;
   skipped: number;
   errors: string[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function readNonNegativeIntEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return process.env[name] && Number.isInteger(value) && value >= 0
+    ? value
+    : fallback;
 }
 
 async function fetchAllVotes(): Promise<PriceRequestT[]> {
@@ -258,6 +271,54 @@ async function processAllVotes(
   return result;
 }
 
+// Dispute Router threads are posted under their request key before (or
+// without) a DVM vote, so warm recent request-named threads no vote claimed.
+async function processRequestThreads(
+  voteInfos: VoteInfo[],
+  threadIdMap: ThreadIdMap
+): Promise<ProcessingResult> {
+  const result: ProcessingResult = { processed: 0, skipped: 0, errors: [] };
+  const limit = readNonNegativeIntEnv("DISCORD_REQUEST_THREAD_WARM_LIMIT", 50);
+  const lookbackDays = readNonNegativeIntEnv(
+    "DISCORD_REQUEST_THREAD_LOOKBACK_DAYS",
+    FULL_REBUILD_LOOKBACK_MS / DAY_MS
+  );
+  const cutoff = Date.now() - lookbackDays * DAY_MS;
+  const claimed = new Set(voteInfos.map((vote) => vote.requestThreadKey));
+
+  const candidates = Object.entries(threadIdMap)
+    .flatMap(([key, ids]) => {
+      const time = /^request:(\d+)-[0-9a-f]{8}$/.exec(key)?.[1];
+      const threadId = ids.at(-1);
+      if (!time || !threadId || claimed.has(key)) return [];
+      const createdAt = getTimestampFromSnowflake(threadId);
+      if (createdAt < cutoff) return [];
+      return [{ key, time: Number(time), threadId, ids, createdAt }];
+    })
+    .sort((a, b) => b.createdAt - a.createdAt);
+  result.skipped = Math.max(0, candidates.length - limit);
+
+  for (const { key, time, threadId, ids } of candidates.slice(0, limit)) {
+    try {
+      const { messages } = await getDiscordMessagesPaginated(threadId);
+      // The identifier is not in the thread name; the API echoes the caller's.
+      await setCachedProcessedThread(key, {
+        identifier: "",
+        time,
+        thread: processRawMessages(messages),
+        threadId: ids.length === 1 ? threadId : undefined,
+      });
+      result.processed++;
+    } catch (error) {
+      result.errors.push(
+        `${key}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+
+  return result;
+}
+
 export default async function handler(
   request: NextApiRequest,
   response: NextApiResponse
@@ -270,15 +331,6 @@ export default async function handler(
     const votesStart = Date.now();
     const votes = await fetchAllVotes();
     log(`fetched ${votes.length} votes (${Date.now() - votesStart}ms)`);
-
-    if (votes.length === 0) {
-      return response.status(200).json({
-        success: true,
-        message: "No votes to process",
-        processed: 0,
-        duration: Date.now() - startTime,
-      });
-    }
 
     // Step 2: Build vote infos
     const voteInfos = await buildVoteInfos(votes);
@@ -295,6 +347,15 @@ export default async function handler(
       threadIdMap
     );
     log(`processed ${processed} threads (${Date.now() - processStart}ms)`);
+
+    // Step 5: Process request-named threads that are not votes (yet)
+    const requestStart = Date.now();
+    const requestThreads = await processRequestThreads(voteInfos, threadIdMap);
+    errors.push(...requestThreads.errors);
+    log(
+      `processed ${requestThreads.processed} non-vote request threads, ` +
+        `${requestThreads.skipped} over limit (${Date.now() - requestStart}ms)`
+    );
 
     // Summary
     const duration = Date.now() - startTime;
@@ -313,6 +374,8 @@ export default async function handler(
       skipped,
       errors: errors.length,
       total: voteInfos.length,
+      requestThreadsProcessed: requestThreads.processed,
+      requestThreadsSkipped: requestThreads.skipped,
       duration,
       errorDetails: errors.length > 0 ? errors : undefined,
     });
