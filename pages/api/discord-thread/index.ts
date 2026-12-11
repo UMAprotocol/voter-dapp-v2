@@ -73,7 +73,12 @@ export default async function handler(
       return response
         .setHeader("Cache-Control", "public, max-age=0, s-maxage=600")
         .status(200)
-        .send({ ...cachedData, threadId });
+        .send({
+          ...cachedData,
+          // Non-vote request threads are cached without an identifier.
+          identifier: cachedData.identifier || identifier,
+          threadId,
+        });
     }
 
     // No cached data - return empty thread

@@ -93,6 +93,7 @@ function cachedDiscussion(
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   cache.clear();
 });
 
@@ -483,3 +484,95 @@ it.each([false, true])(
     }
   }
 );
+
+function stubRequestThreads(threads: { id: string; name: string }[]) {
+  vi.stubGlobal("fetch", (input: string) => {
+    const channelId = new URL(input).pathname.split("/")[4];
+    return Promise.resolve(
+      Response.json(
+        channelId === evidenceRationalDiscordChannelId
+          ? threads.map((thread) => ({ id: thread.id, content: "", thread }))
+          : [
+              {
+                id: channelId,
+                content: `Evidence in ${channelId}`,
+                author: { id: "7", username: "voter", avatar: null },
+                timestamp: new Date().toISOString(),
+              },
+            ]
+      )
+    );
+  });
+}
+
+it("serves a Dispute Router thread that is not a DVM vote", async () => {
+  const time = 1791500000;
+  const requestId = `0x${"ab12cd34".padEnd(64, "0")}`;
+  const id = createSnowflakeFromTimestamp(Date.now() - 1000);
+  vi.mocked(getActiveVotes).mockResolvedValue({});
+  stubRequestThreads([{ id, name: `Will it rain? - ${time}-ab12cd34` }]);
+  const cron = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+  await handler({} as NextApiRequest, cron as unknown as NextApiResponse);
+  expect(cron.json).toHaveBeenCalledWith(
+    expect.objectContaining({ requestThreadsProcessed: 1, errors: 0 })
+  );
+
+  const response = {
+    setHeader: vi.fn().mockReturnThis(),
+    status: vi.fn().mockReturnThis(),
+    send: vi.fn(),
+  };
+  await discordThreadHandler(
+    {
+      query: {
+        identifier: "YES_OR_NO_QUERY",
+        title: "Will it rain?",
+        time: String(time),
+        requestId,
+      },
+    } as unknown as NextApiRequest,
+    response as unknown as NextApiResponse
+  );
+  const [discussion] = response.send.mock.lastCall as [VoteDiscussionT];
+  expect(discussion.identifier).toBe("YES_OR_NO_QUERY");
+  expect(discussion.threadId).toBe(id);
+  expect(discussion.thread.map(({ message }) => message.trim())).toEqual([
+    `Evidence in ${id}`,
+  ]);
+});
+
+it("bounds non-vote request threads by lookback and limit", async () => {
+  vi.stubEnv("DISCORD_REQUEST_THREAD_WARM_LIMIT", "1");
+  vi.stubEnv("DISCORD_REQUEST_THREAD_LOOKBACK_DAYS", "3");
+  const time = 1791500000;
+  const threads = [
+    { daysAgo: 1, hash: "00000001" },
+    { daysAgo: 2, hash: "00000002" },
+    { daysAgo: 5, hash: "00000003" },
+  ].map(({ daysAgo, hash }) => ({
+    hash,
+    id: createSnowflakeFromTimestamp(Date.now() - daysAgo * 24 * 3600 * 1000),
+  }));
+  vi.mocked(getActiveVotes).mockResolvedValue({});
+  stubRequestThreads(
+    threads.map(({ id, hash }) => ({ id, name: `Q - ${time}-${hash}` }))
+  );
+  const cron = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+  await handler({} as NextApiRequest, cron as unknown as NextApiResponse);
+  expect(cron.json).toHaveBeenCalledWith(
+    expect.objectContaining({
+      requestThreadsProcessed: 1,
+      requestThreadsSkipped: 1,
+    })
+  );
+  const cached = await Promise.all(
+    threads.map(({ hash }) =>
+      getCachedProcessedThread(makeRequestThreadKey(time, hash))
+    )
+  );
+  expect(cached.map((entry) => entry?.threadId)).toEqual([
+    threads[0].id,
+    undefined,
+    undefined,
+  ]);
+});
