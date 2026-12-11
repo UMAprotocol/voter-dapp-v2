@@ -214,18 +214,19 @@ it("preserves a named thread link when Discord redacts every message", async () 
   });
   const response = { status: vi.fn().mockReturnThis(), json: vi.fn() };
   await handler({} as NextApiRequest, response as unknown as NextApiResponse);
-  expect(
-    await cachedDiscussion({
+  const { cachedAt, ...discussion } =
+    (await cachedDiscussion({
       identifier: formatBytes32String("YES_OR_NO_QUERY"),
       time,
       ancillaryData: "0x",
-    })
-  ).toEqual({
+    })) ?? {};
+  expect(discussion).toEqual({
     identifier: formatBytes32String("YES_OR_NO_QUERY"),
     time,
     thread: [],
     threadId: id,
   });
+  expect(cachedAt).toBeTypeOf("number");
 });
 
 it("matches governance threads named after their Contentful title", async () => {
@@ -536,6 +537,8 @@ it("serves a Dispute Router thread that is not a DVM vote", async () => {
   const [discussion] = response.send.mock.lastCall as [VoteDiscussionT];
   expect(discussion.identifier).toBe("YES_OR_NO_QUERY");
   expect(discussion.threadId).toBe(id);
+  expect(discussion.cached).toBe(true);
+  expect(discussion.cachedAt).toBeCloseTo(Date.now() / 1000, -1);
   expect(discussion.thread.map(({ message }) => message.trim())).toEqual([
     `Evidence in ${id}`,
   ]);

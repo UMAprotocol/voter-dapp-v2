@@ -160,7 +160,10 @@ export async function setCachedProcessedThread(
   if (!redis) return;
   const cacheKey = `${PROCESSED_THREAD_CACHE_KEY}:${requestKey}`;
   // Cache for 1 hour (3600 seconds) - will be refreshed by cron every 10 min
-  const result = await redis.setex(cacheKey, 3600, data);
+  const result = await redis.setex(cacheKey, 3600, {
+    ...data,
+    cachedAt: Math.floor(Date.now() / 1000),
+  });
   if (!result) {
     throw new Error("Setting processed thread cache failed");
   }

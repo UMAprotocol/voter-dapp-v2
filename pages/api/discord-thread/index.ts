@@ -75,6 +75,7 @@ export default async function handler(
         .status(200)
         .send({
           ...cachedData,
+          cached: true,
           // Non-vote request threads are cached without an identifier.
           identifier: cachedData.identifier || identifier,
           threadId,
@@ -91,6 +92,7 @@ export default async function handler(
       time,
       thread: [],
       threadId,
+      cached: false,
     };
 
     return response
