@@ -1,6 +1,7 @@
 import {
   Button,
   Dropdown,
+  OutcomeLabelWarning,
   Loader,
   LoadingSkeleton,
   TextInput,
@@ -28,6 +29,7 @@ export function VoteListItem(props: VoteListItemProps) {
     timeAsDate,
     showVoteInput,
     selectVote,
+    outcomeChanges,
     dropdownOptions,
     isCustomInput,
     multipleInputProps,
@@ -111,12 +113,17 @@ export function VoteListItem(props: VoteListItemProps) {
           onClick={(e) => e.stopPropagation()}
         >
           {dropdownOptions && !isCustomInput ? (
-            <Dropdown
-              label="Choose answer"
-              items={dropdownOptions}
-              selected={selectedDropdownOption}
-              onSelect={onSelectVote}
-            />
+            <>
+              <Dropdown
+                label="Choose answer"
+                items={dropdownOptions}
+                selected={selectedDropdownOption}
+                onSelect={onSelectVote}
+              />
+              {outcomeChanges && (
+                <OutcomeLabelWarning changes={outcomeChanges} />
+              )}
+            </>
           ) : (
             <TextInput
               value={selectedVote ?? getDecryptedVoteAsString() ?? ""}
