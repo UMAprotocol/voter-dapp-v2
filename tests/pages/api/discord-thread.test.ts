@@ -16,6 +16,7 @@ import {
   buildThreadIdMap,
 } from "pages/api/discord-thread/_utils";
 import { makeKey } from "lib/discord-utils";
+import type { VoteDiscussionT } from "types";
 
 const time = 1791500000;
 const title = "Will it rain?";
@@ -40,7 +41,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("returns a direct thread ID when no discussion is cached", async () => {
+it("reports a miss with the map's thread ID as not cached", async () => {
   vi.mocked(getCachedProcessedThread).mockResolvedValue(null);
   vi.mocked(getCachedThreadIdMap).mockResolvedValue({
     threadIdMap: { [makeKey(title, time)]: [threadId] },
@@ -53,6 +54,7 @@ it("returns a direct thread ID when no discussion is cached", async () => {
     time,
     thread: [],
     threadId,
+    cached: false,
   });
   expect(buildThreadIdMap).not.toHaveBeenCalled();
 });
@@ -100,15 +102,16 @@ it("does not infer a legacy N/A thread from its timestamp alone", async () => {
 });
 
 it("preserves a thread ID already verified by the warmer", async () => {
+  // Entries written before cachedAt existed are still reported as cached.
   vi.mocked(getCachedProcessedThread).mockResolvedValue({
     identifier: query.identifier,
     time,
     thread: [],
     threadId,
   });
-  expect((await lookup()).send).toHaveBeenCalledWith(
-    expect.objectContaining({ threadId })
-  );
+  const [discussion] = (await lookup()).send.mock.lastCall as [VoteDiscussionT];
+  expect(discussion).toMatchObject({ threadId, cached: true });
+  expect(discussion.cachedAt).toBeUndefined();
 });
 
 it("still responds if metadata lookup fails", async () => {

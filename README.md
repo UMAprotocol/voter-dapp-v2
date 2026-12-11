@@ -63,7 +63,7 @@ The app uses cron jobs (every 10 min) to pre-fetch Discord threads and generate 
 
 ### 1. Discord Thread Caching
 
-`/api/cron/warm-discord-threads` fetches and caches Discord discussions for active votes.
+`/api/cron/warm-discord-threads` fetches and caches Discord discussions for active and upcoming votes, and for recent request-named threads (e.g. Dispute Router disputes) that are not votes.
 
 ```mermaid
 flowchart LR
@@ -85,6 +85,25 @@ To find Discord threads for votes, we maintain a **thread ID map** that maps vot
 2. **Full rebuilds**: Every **2 hours**, we do a full rebuild to catch any threads that may have been missed due to race conditions or API issues. Full rebuilds only look back **7 days** to avoid fetching ancient history.
 
 The request key format is `{title}-{timestamp}` with spaces removed, e.g., `U.S.strikeonSomaliabyFebruary7?-1770699603`. This key is generated both when looking up threads (from vote metadata) and when parsing Discord thread names. Newer threads are named `{title} - {timestamp}-{h}`, where `h` is the first 8 hex characters of `keccak256(abi.encode(identifier, time, ancillaryData))` over the requesting chain's bytes: the VotingV2 request ID for Ethereum requests, and the child chain's `childRequestId` for bridged (e.g. Polygon) requests. For bridged votes the child bytes are recovered from the resolved L2 ancillary data and checked against the stamp's `ancillaryDataHash`. Those threads are keyed as `request:{timestamp}-{h}` and matched ahead of any title match. The panel computes the same request ID and sends it as `requestId`, so the warmer caches each discussion (and `update-summary` each summary) under the request key, and sibling markets that share a title and timestamp keep their own discussions. Reads fall back to the title key for entries cached before request keys existed and for votes without a request ID; a title match shared by two current votes publishes no thread link.
+
+#### Request threads that are not votes
+
+Dispute Router threads use the same `{title} - {timestamp}-{h}` name before (or without) the dispute reaching the DVM. After warming votes, the cron also warms request-named threads from the thread map that no active or upcoming vote claimed, so `/api/discord-thread` serves their messages under the same `request:{timestamp}-{h}` key when called with the request's `requestId`. Only threads already in the map are fetched, newest first, bounded by:
+
+| Variable                               | Default | Meaning                                                                                                      |
+| -------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `DISCORD_REQUEST_THREAD_WARM_LIMIT`    | `50`    | Maximum non-vote threads fetched per run (`0` disables)                                                      |
+| `DISCORD_REQUEST_THREAD_LOOKBACK_DAYS` | `7`     | Only threads created within this many days; a cap that can narrow, not extend, the thread map's 7-day window |
+
+Each thread costs one Discord request per 100 messages on every run, and uses the same retry and stale-cache fallback as votes. Entries share the votes' one-hour TTL. The thread name carries no identifier, so these entries are cached without one and the API returns the caller's.
+
+#### Cache state
+
+`/api/discord-thread` also returns `cached` and, for entries written by the cron since this field existed, `cachedAt` (unix seconds when the discussion was stored). Together with `threadId` they tell three states apart:
+
+- `cached: true`: the discussion was warmed; an empty `thread` means the thread has no comments.
+- `cached: false` with a `threadId`: the thread exists in the thread map but no warmed discussion is cached; active votes and recent request threads are picked up by the next cron run (within ~10 minutes).
+- `cached: false` without a `threadId`: no matching thread is known.
 
 #### Direct discussion links
 

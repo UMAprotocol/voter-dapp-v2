@@ -325,6 +325,10 @@ export const VoteDiscussionT = ss.type({
   time: ss.number(),
   thread: ss.array(DiscordMessageT),
   threadId: ss.optional(ss.pattern(ss.string(), /^\d{17,20}$/)),
+  // Unix seconds when the cron stored this discussion; absent on older entries.
+  cachedAt: ss.optional(ss.number()),
+  // Set by /api/discord-thread: whether the discussion came from the cache.
+  cached: ss.optional(ss.boolean()),
 });
 export type VoteDiscussionT = ss.Infer<typeof VoteDiscussionT>;
 
