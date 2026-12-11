@@ -90,10 +90,10 @@ The request key format is `{title}-{timestamp}` with spaces removed, e.g., `U.S.
 
 Dispute Router threads use the same `{title} - {timestamp}-{h}` name before (or without) the dispute reaching the DVM. After warming votes, the cron also warms request-named threads from the thread map that no active or upcoming vote claimed, so `/api/discord-thread` serves their messages under the same `request:{timestamp}-{h}` key when called with the request's `requestId`. Only threads already in the map are fetched, newest first, bounded by:
 
-| Variable                               | Default | Meaning                                                 |
-| -------------------------------------- | ------- | ------------------------------------------------------- |
-| `DISCORD_REQUEST_THREAD_WARM_LIMIT`    | `50`    | Maximum non-vote threads fetched per run (`0` disables) |
-| `DISCORD_REQUEST_THREAD_LOOKBACK_DAYS` | `7`     | Only threads created within this many days              |
+| Variable                               | Default | Meaning                                                                                                      |
+| -------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `DISCORD_REQUEST_THREAD_WARM_LIMIT`    | `50`    | Maximum non-vote threads fetched per run (`0` disables)                                                      |
+| `DISCORD_REQUEST_THREAD_LOOKBACK_DAYS` | `7`     | Only threads created within this many days; a cap that can narrow, not extend, the thread map's 7-day window |
 
 Each thread costs one Discord request per 100 messages on every run, and uses the same retry and stale-cache fallback as votes. Entries share the votes' one-hour TTL. The thread name carries no identifier, so these entries are cached without one and the API returns the caller's.
 
@@ -102,7 +102,7 @@ Each thread costs one Discord request per 100 messages on every run, and uses th
 `/api/discord-thread` also returns `cached` and, for entries written by the cron since this field existed, `cachedAt` (unix seconds when the discussion was stored). Together with `threadId` they tell three states apart:
 
 - `cached: true`: the discussion was warmed; an empty `thread` means the thread has no comments.
-- `cached: false` with a `threadId`: the thread exists in the thread map but has not been warmed yet; the next cron run (within ~10 minutes) should cache it.
+- `cached: false` with a `threadId`: the thread exists in the thread map but no warmed discussion is cached; active votes and recent request threads are picked up by the next cron run (within ~10 minutes).
 - `cached: false` without a `threadId`: no matching thread is known.
 
 #### Direct discussion links
