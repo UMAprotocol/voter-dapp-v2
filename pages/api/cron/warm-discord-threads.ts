@@ -279,9 +279,14 @@ async function processRequestThreads(
 ): Promise<ProcessingResult> {
   const result: ProcessingResult = { processed: 0, skipped: 0, errors: [] };
   const limit = readNonNegativeIntEnv("DISCORD_REQUEST_THREAD_WARM_LIMIT", 50);
-  const lookbackDays = readNonNegativeIntEnv(
-    "DISCORD_REQUEST_THREAD_LOOKBACK_DAYS",
-    FULL_REBUILD_LOOKBACK_MS / DAY_MS
+  // A cap only: the thread map is not built further back than its own window.
+  const mapLookbackDays = FULL_REBUILD_LOOKBACK_MS / DAY_MS;
+  const lookbackDays = Math.min(
+    readNonNegativeIntEnv(
+      "DISCORD_REQUEST_THREAD_LOOKBACK_DAYS",
+      mapLookbackDays
+    ),
+    mapLookbackDays
   );
   const cutoff = Date.now() - lookbackDays * DAY_MS;
   const claimed = new Set(voteInfos.map((vote) => vote.requestThreadKey));

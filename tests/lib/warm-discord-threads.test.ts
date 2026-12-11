@@ -69,6 +69,7 @@ import { evidenceRationalDiscordChannelId } from "constant/voting/discord";
 import {
   getCachedProcessedThread,
   getCachedThreadIdMap,
+  THREAD_CACHE_KEY,
 } from "pages/api/discord-thread/_utils";
 import handler from "pages/api/cron/warm-discord-threads";
 import discordThreadHandler from "pages/api/discord-thread";
@@ -578,4 +579,31 @@ it("bounds non-vote request threads by lookback and limit", async () => {
     undefined,
     undefined,
   ]);
+});
+
+it("caps the request-thread lookback at the thread map's window", async () => {
+  vi.stubEnv("DISCORD_REQUEST_THREAD_LOOKBACK_DAYS", "30");
+  const time = 1791500000;
+  const day = 24 * 3600 * 1000;
+  const recent = createSnowflakeFromTimestamp(Date.now() - 6 * day);
+  const old = createSnowflakeFromTimestamp(Date.now() - 10 * day);
+  // An older thread can stay in the map, e.g. one found for an old vote.
+  cache.set(THREAD_CACHE_KEY, {
+    threadIdMap: {
+      [makeRequestThreadKey(time, "00000001")]: [recent],
+      [makeRequestThreadKey(time, "00000002")]: [old],
+    },
+    latestThreadId: recent,
+    lastFullRebuildAt: Date.now(),
+  });
+  vi.mocked(getActiveVotes).mockResolvedValue({});
+  stubRequestThreads([]);
+  const cron = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+  await handler({} as NextApiRequest, cron as unknown as NextApiResponse);
+  expect(cron.json).toHaveBeenCalledWith(
+    expect.objectContaining({ requestThreadsProcessed: 1 })
+  );
+  expect(
+    await getCachedProcessedThread(makeRequestThreadKey(time, "00000002"))
+  ).toBeNull();
 });
