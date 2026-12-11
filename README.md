@@ -97,6 +97,14 @@ Dispute Router threads use the same `{title} - {timestamp}-{h}` name before (or 
 
 Each thread costs one Discord request per 100 messages on every run, and uses the same retry and stale-cache fallback as votes. Entries share the votes' one-hour TTL. The thread name carries no identifier, so these entries are cached without one and the API returns the caller's.
 
+#### Cache state
+
+`/api/discord-thread` also returns `cached` and, for entries written by the cron since this field existed, `cachedAt` (unix seconds when the discussion was stored). Together with `threadId` they tell three states apart:
+
+- `cached: true`: the discussion was warmed; an empty `thread` means the thread has no comments.
+- `cached: false` with a `threadId`: the thread exists in the thread map but has not been warmed yet; the next cron run (within ~10 minutes) should cache it.
+- `cached: false` without a `threadId`: no matching thread is known.
+
 #### Direct discussion links
 
 `/api/discord-thread` also returns an optional `threadId`. The discussion panel links directly to that thread, including when Discord's Message Content Intent is unavailable and the messages are blank. When no processed discussion is cached, the ID comes from the existing thread map without waiting for another cron run; a cached discussion without an ID means the warmer withheld the link, and the map is not consulted. Ambiguous title matches and unverified legacy `N/A` threads fall back to the discussion channel; legacy threads verified by the warmer retain their specific links.
