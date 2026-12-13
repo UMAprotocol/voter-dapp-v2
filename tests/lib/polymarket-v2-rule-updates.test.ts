@@ -386,6 +386,21 @@ describe("derivePolymarketV2RuleHistory", () => {
       unshownFields: ["res_data"],
     });
     expect(nonText?.hasChanges).toBe(true);
+    // Reordered Type 1 tuples mean the same outcomes, so nothing changed.
+    const reordered = derive(
+      update({
+        res_data: [
+          [0.5, "cancel"],
+          [1, "Yes"],
+          [0, "No"],
+        ],
+      })
+    );
+    expect(reordered?.updates[0]).toMatchObject({
+      resolution: undefined,
+      unshownFields: undefined,
+    });
+    expect(reordered?.hasChanges).toBe(false);
     // A rendered Type 1 outcome change is not.
     expect(
       derive(

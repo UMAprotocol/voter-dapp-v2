@@ -135,8 +135,10 @@ function canonicalJson(value: unknown): string {
 
 // Fields whose published value changed but whose change is not rendered.
 // Text rule fields are always rendered (as a diff or as unchanged when only
-// whitespace or typography differs); non-text res_data is rendered only through
-// its formatted text, and any other field is never applied or rendered.
+// whitespace or typography differs). Type 1 outcomes are rendered through their
+// formatted mapping, which ignores tuple order, as the parser does. Other
+// non-text res_data is rendered only through its formatted text, and any other
+// field is never applied or rendered.
 function findUnshownFields(
   update: Fields,
   previous: Fields,
@@ -348,7 +350,7 @@ export function derivePolymarketV2RuleHistory(
       unshownFields: findUnshownFields(
         update,
         publishedFields,
-        Boolean(resolution)
+        Boolean(resolution || next.outcomes)
       ),
     };
     fields = mergedFields;
