@@ -89,6 +89,27 @@ describe("derivePolymarketV2RuleHistory", () => {
     expect(history?.descriptionChanged).toBe(true);
   });
 
+  it("keeps a trailing addendum that ends with the same words as the previous description", () => {
+    const previous =
+      "This market resolves Yes if the team wins on June 1, 2026. Otherwise, this market will resolve to No at the close of the period.";
+    const edited = previous.replace("June 1", "June 8");
+    const addendum =
+      "Clarification: an official announcement is sufficient; if none is made, this market will resolve to No at the close of the period.";
+    const history = derivePolymarketV2RuleHistory(
+      JSON.stringify({ ...rules, description: previous }) + stamp,
+      [update({ description: `${edited}\n\n${addendum}` })]
+    );
+    const [first] = history?.updates ?? [];
+    if (first?.status !== "applied" || first.description.kind !== "edited")
+      throw new Error("expected an edited description");
+    expect(first.description.addendum).toBe(addendum);
+    expect(first.description.diff.at(-1)).toEqual({
+      kind: "same",
+      text: "2026. Otherwise, this market will resolve to No at the close of the period. ",
+    });
+    expect(history?.baseDescription).toBe(edited);
+  });
+
   it("reports an edit without guessing an addendum when the ending changed", () => {
     const edited = description.replace(
       "official league website.",
@@ -487,5 +508,15 @@ describe("diffWords", () => {
     ]);
     expect(join(diffWords("a b", "a b c"))).toEqual(["same:a b ", "added:c"]);
     expect(join(diffWords("a b c", "b c"))).toEqual(["removed:a ", "same:b c"]);
+  });
+
+  it("keeps an addendum that repeats the previous ending after that ending", () => {
+    expect(join(diffWords("a b end", "a x end y end"))).toEqual([
+      "same:a ",
+      "removed:b ",
+      "added:x ",
+      "same:end ",
+      "added:y end",
+    ]);
   });
 });

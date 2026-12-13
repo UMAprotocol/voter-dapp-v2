@@ -87,8 +87,11 @@ added. The vote dropdown and quick-vote buttons keep the original labels, so
 they show a warning listing the updated labels by p-code; a swapped label would
 otherwise point voters at the wrong option. The values sent are unchanged.
 
-Word diffs skip the shared leading and trailing words before running the LCS,
-so a local edit to a long description stays cheap. The derivation runs in the
+Word diffs skip the shared leading words before running the LCS, and the shared
+trailing words too when the rest would still be too large, so a local edit to a
+long description stays cheap. Trailing words are otherwise kept in the LCS so an
+addendum that ends like the previous description still reads as added at the
+end. The derivation runs in the
 query's `select`, so the 30-second refetch only recomputes when the updates
 change. The Details and Discord tabs share the same update list.
 V1 bulletins are unchanged.

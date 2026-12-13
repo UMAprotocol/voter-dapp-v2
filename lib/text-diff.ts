@@ -63,16 +63,25 @@ export const diffWords = (before: string, after: string): DiffSegment[] => {
     if (a.length) push(segments, "same", a.join(""));
     return segments;
   }
-  // Shared leading and trailing words are unchanged; run the LCS only on the
-  // middle so a local edit to a long description stays cheap.
+  // Shared leading words are unchanged, and the LCS walk below would match them
+  // first anyway, so skipping them never changes the diff. Skipping shared
+  // trailing words can: an addendum that ends like the previous text would be
+  // spliced in before that ending instead of following it. Trim the suffix
+  // only when the middle is otherwise too large for the LCS.
   let start = 0;
   while (start < a.length && start < b.length && aKeys[start] === bKeys[start])
     start += 1;
   let endA = a.length;
   let endB = b.length;
-  while (endA > start && endB > start && aKeys[endA - 1] === bKeys[endB - 1]) {
-    endA -= 1;
-    endB -= 1;
+  if ((endA - start + 1) * (endB - start + 1) > MAX_CELLS) {
+    while (
+      endA > start &&
+      endB > start &&
+      aKeys[endA - 1] === bKeys[endB - 1]
+    ) {
+      endA -= 1;
+      endB -= 1;
+    }
   }
   if (start) push(segments, "same", a.slice(0, start).join(""));
   const midA = a.slice(start, endA);
