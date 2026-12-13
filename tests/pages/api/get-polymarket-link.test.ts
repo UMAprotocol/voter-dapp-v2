@@ -22,29 +22,59 @@ afterEach(() => {
 
 describe("Polymarket market links", () => {
   it("looks up V2 by exact market ID", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          id: "4805182",
-          events: [{ slug: "central-park-temperature" }],
-        })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            { id: "4805182", events: [{ slug: "central-park-temperature" }] },
+          ])
+        )
       )
-    );
+      .mockResolvedValueOnce(new Response("[]"));
     vi.stubGlobal("fetch", fetchMock);
     const response = await lookup({ marketId: "4805182" });
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      "https://gamma-api.polymarket.com/markets/4805182"
-    );
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://gamma-api.polymarket.com/markets?id=4805182",
+      "https://gamma-api.polymarket.com/markets?id=4805182&closed=true",
+    ]);
     expect(response.send).toHaveBeenCalledWith({
       slug: "central-park-temperature",
     });
     expect(response.status).toHaveBeenCalledWith(200);
   });
 
+  it("finds closed V2 markets", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response("[]"))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify([
+              {
+                id: "7492143",
+                events: [
+                  {
+                    slug: "israel-military-action-against-lebanon-on-december-2026",
+                  },
+                ],
+              },
+            ])
+          )
+        )
+    );
+    const response = await lookup({ marketId: "7492143" });
+    expect(response.send).toHaveBeenCalledWith({
+      slug: "israel-military-action-against-lebanon-on-december-2026",
+    });
+  });
+
   it("does not cache a hidden V2 market as permanently missing", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(new Response("", { status: 404 }))
+      vi.fn().mockImplementation(() => Promise.resolve(new Response("[]")))
     );
     const response = await lookup({ marketId: "4805182" });
     expect(response.send).toHaveBeenCalledWith({});
@@ -55,15 +85,19 @@ describe("Polymarket market links", () => {
   });
 
   it.each([
-    new Response("denied", { status: 403 }),
-    new Response(
-      JSON.stringify({ id: "wrong", events: [{ slug: "wrong-event" }] })
-    ),
+    () => new Response("denied", { status: 403 }),
+    () =>
+      new Response(
+        JSON.stringify([{ id: "wrong", events: [{ slug: "wrong-event" }] }])
+      ),
   ])(
     "does not return a link on upstream errors or mismatched identity",
     async (upstream) => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(upstream));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(() => Promise.resolve(upstream()))
+      );
       const response = await lookup({ marketId: "4805182" });
       expect(response.status).toHaveBeenCalledWith(502);
       expect(response.send).not.toHaveBeenCalled();
