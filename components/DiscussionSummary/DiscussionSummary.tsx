@@ -247,7 +247,7 @@ export function DiscussionSummary({ query, bulletins }: Props) {
             </p>
           </div>
           <p className="text-base text-black/50">
-            This appears to be an older vote or one were there is not yet a
+            This appears to be an older vote or one where there is not yet a
             summary. We&apos;re generating a fresh summary of the discussion for
             you. This typically takes 10-30 seconds but can take longer for
             complex votes with many comments. It will automatically load here
