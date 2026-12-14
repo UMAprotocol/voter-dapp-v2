@@ -1,4 +1,7 @@
-import type { PolymarketV2OutcomeChange } from "lib/polymarket-v2-rule-updates";
+import type {
+  PolymarketV2OutcomeChange,
+  PolymarketV2VoteWarning,
+} from "lib/polymarket-v2-rule-updates";
 import styled from "styled-components";
 
 export function describeOutcomeChange({
@@ -22,26 +25,45 @@ export function describeOutcomeChange({
 }
 
 /**
- * Shown next to vote inputs when Polymarket changed the outcome labels. The
- * inputs keep the original labels and values; only the meaning shown here is
- * updated, so voters can map the label they read in the rules to a value.
+ * Shown next to vote inputs when Polymarket's rule updates may have changed
+ * what the options mean. The inputs keep the original labels and values; this
+ * only tells voters how the updated rules differ, so they can map the label
+ * they read in the rules to a value.
  */
 export function OutcomeLabelWarning({
-  changes,
+  warning,
 }: {
-  changes: PolymarketV2OutcomeChange[];
+  warning: PolymarketV2VoteWarning;
 }) {
-  return (
-    <Warning role="alert">
-      <strong>Outcome labels differ from the updated rules.</strong> These
-      options use the original labels. In the updated rules,{" "}
-      {changes
-        .filter(({ status }) => status !== "unchanged")
-        .map(describeOutcomeChange)
-        .join("; ")}
-      . Match options by P-code; the value each option sends is unchanged.
-    </Warning>
-  );
+  switch (warning.kind) {
+    case "outcomes":
+      return (
+        <Warning role="alert">
+          <strong>Outcome labels differ from the updated rules.</strong> These
+          options use the original labels. In the updated rules,{" "}
+          {warning.changes
+            .filter(({ status }) => status !== "unchanged")
+            .map(describeOutcomeChange)
+            .join("; ")}
+          . Match options by P-code; the value each option sends is unchanged.
+        </Warning>
+      );
+    case "resolution":
+      return (
+        <Warning role="alert">
+          <strong>Outcome text changed in a rule update.</strong> These options
+          use the original rules. Check the updated outcomes in Details before
+          voting; the value each option sends is unchanged.
+        </Warning>
+      );
+    case "unreadable":
+      return (
+        <Warning role="alert">
+          <strong>A rule update could not be read.</strong> These options use
+          the original rules. Review the updates in Details before voting.
+        </Warning>
+      );
+  }
 }
 
 const Warning = styled.p`

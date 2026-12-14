@@ -3,21 +3,21 @@ import { VoteT } from "types";
 import { mobileAndUnder } from "constant";
 import { getQuickVoteOptions } from "helpers/voting/getSelectableQuickOptions";
 import { OutcomeLabelWarning } from "components/PolymarketBulletin";
-import type { PolymarketV2OutcomeChange } from "lib/polymarket-v2-rule-updates";
+import type { PolymarketV2VoteWarning } from "lib/polymarket-v2-rule-updates";
 
 interface Props {
   vote: VoteT;
   selectedValue: string | undefined;
   onSelectVote: (value: string | undefined, vote: VoteT) => void;
-  /** Polymarket V2 outcome label changes; display only. */
-  outcomeChanges?: PolymarketV2OutcomeChange[];
+  /** Polymarket V2 rule-update warning; display only. */
+  voteWarning?: PolymarketV2VoteWarning;
 }
 
 export function VotePanelVoteInput({
   vote,
   selectedValue,
   onSelectVote,
-  outcomeChanges,
+  voteWarning,
 }: Props) {
   const options = vote.options;
 
@@ -63,7 +63,7 @@ export function VotePanelVoteInput({
           </SmallText>
         ))}
       </div>
-      {outcomeChanges && <OutcomeLabelWarning changes={outcomeChanges} />}
+      {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
     </Wrapper>
   );
 }

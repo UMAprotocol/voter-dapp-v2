@@ -46,7 +46,7 @@ export function VoteTableRow(props: VoteListItemProps) {
     timeAsDate,
     showVoteInput,
     selectVote,
-    outcomeChanges,
+    voteWarning,
     onSelectVote,
     selectedVote,
     getDecryptedVoteAsString,
@@ -148,9 +148,7 @@ export function VoteTableRow(props: VoteListItemProps) {
                 selected={selectedDropdownOption}
                 onSelect={onSelectVote}
               />
-              {outcomeChanges && (
-                <OutcomeLabelWarning changes={outcomeChanges} />
-              )}
+              {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
             </>
           ) : (
             <TextInput

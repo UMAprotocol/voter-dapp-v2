@@ -29,7 +29,7 @@ export function VoteListItem(props: VoteListItemProps) {
     timeAsDate,
     showVoteInput,
     selectVote,
-    outcomeChanges,
+    voteWarning,
     dropdownOptions,
     isCustomInput,
     multipleInputProps,
@@ -120,9 +120,7 @@ export function VoteListItem(props: VoteListItemProps) {
                 selected={selectedDropdownOption}
                 onSelect={onSelectVote}
               />
-              {outcomeChanges && (
-                <OutcomeLabelWarning changes={outcomeChanges} />
-              )}
+              {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
             </>
           ) : (
             <TextInput

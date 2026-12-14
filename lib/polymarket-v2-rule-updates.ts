@@ -420,3 +420,26 @@ export function comparePolymarketV2Outcomes(
     ? changes
     : undefined;
 }
+
+export type PolymarketV2VoteWarning =
+  // Type 1 labels changed; each outcome can be named by p-code and value.
+  | { kind: "outcomes"; changes: PolymarketV2OutcomeChange[] }
+  // Text resolution data changed, so the options parsed from the original
+  // text may no longer match the updated rules.
+  | { kind: "resolution" }
+  // An update could not be read, so the effective rules are unknown.
+  | { kind: "unreadable" };
+
+/**
+ * The warning to show next to vote inputs, which always use the original
+ * options. Undefined when the updates leave the outcomes as they were.
+ */
+export function getPolymarketV2VoteWarning(
+  history: PolymarketV2RuleHistory | undefined
+): PolymarketV2VoteWarning | undefined {
+  if (!history) return undefined;
+  if (!history.complete) return { kind: "unreadable" };
+  const changes = comparePolymarketV2Outcomes(history);
+  if (changes) return { kind: "outcomes", changes };
+  return history.outcomesChanged ? { kind: "resolution" } : undefined;
+}

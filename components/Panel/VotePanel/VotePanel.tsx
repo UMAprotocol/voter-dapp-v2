@@ -23,7 +23,7 @@ import { Details } from "./Details";
 import { Discussion } from "./Discussion";
 import { Result } from "./Result";
 import { VotePanelVoteInput } from "./VotePanelVoteInput";
-import { comparePolymarketV2Outcomes } from "lib/polymarket-v2-rule-updates";
+import { getPolymarketV2VoteWarning } from "lib/polymarket-v2-rule-updates";
 import { DiscussionSummary } from "components";
 import { usePolymarketBulletins } from "hooks";
 import { mobileAndUnder } from "constant";
@@ -300,7 +300,7 @@ export function VotePanel({ content }: Props) {
           vote={content}
           selectedValue={selectedVotes[content.uniqueKey]}
           onSelectVote={handleSelectVote}
-          outcomeChanges={comparePolymarketV2Outcomes(bulletins.data?.v2Rules)}
+          voteWarning={getPolymarketV2VoteWarning(bulletins.data?.v2Rules)}
         />
       )}
       {makeTabs()}

@@ -3,6 +3,7 @@ import kju from "./fixtures/polymarket-v2-kju-rule-update.json";
 import {
   comparePolymarketV2Outcomes,
   derivePolymarketV2RuleHistory,
+  getPolymarketV2VoteWarning,
 } from "lib/polymarket-v2-rule-updates";
 import { parsePolymarketV2AncillaryData } from "lib/polymarket-v2";
 import { diffWords, type DiffSegment } from "lib/text-diff";
@@ -483,6 +484,50 @@ describe("derivePolymarketV2RuleHistory", () => {
         )
       )
     ).toBeUndefined();
+  });
+
+  it("chooses the vote-input warning for the kind of outcome change", () => {
+    expect(getPolymarketV2VoteWarning(undefined)).toBeUndefined();
+    expect(
+      getPolymarketV2VoteWarning(derive(update({ title: "New?" })))
+    ).toBeUndefined();
+    expect(
+      getPolymarketV2VoteWarning(
+        derive(
+          update({
+            res_data: [
+              [0, "Yes"],
+              [1, "No"],
+            ],
+          })
+        )
+      )
+    ).toMatchObject({ kind: "outcomes" });
+    // Text res_data has no parsed outcomes, but options can still come from it.
+    const textRules = {
+      ...rules,
+      type: undefined,
+      res_data: "p1: 0, p2: 1. Where p1 corresponds to No, p2 to Yes.",
+    };
+    expect(
+      getPolymarketV2VoteWarning(
+        derivePolymarketV2RuleHistory(JSON.stringify(textRules) + stamp, [
+          update({
+            res_data: "p1: 0, p2: 1. Where p1 corresponds to Yes, p2 to No.",
+          }),
+        ])
+      )
+    ).toEqual({ kind: "resolution" });
+    expect(
+      getPolymarketV2VoteWarning(
+        derivePolymarketV2RuleHistory(JSON.stringify(textRules) + stamp, [
+          update({ description: description + "\n\nClarification." }),
+        ])
+      )
+    ).toBeUndefined();
+    expect(getPolymarketV2VoteWarning(derive("bad"))).toEqual({
+      kind: "unreadable",
+    });
   });
 
   it("returns undefined for non-V2 ancillary data", () => {

@@ -30,7 +30,9 @@ import removeMarkdown from "remove-markdown";
 import { DropdownItemT } from "types";
 import { VoteListItemProps } from "./shared.types";
 import { useMultipleValuesVote } from "hooks/inputs/useMultipleValuesVote";
-import { comparePolymarketV2Outcomes } from "lib/polymarket-v2-rule-updates";
+import { getPolymarketV2VoteWarning } from "lib/polymarket-v2-rule-updates";
+
+const listRefetchInterval = 5 * 60_000;
 
 export function useVoteListItem({
   vote,
@@ -83,16 +85,17 @@ export function useVoteListItem({
     assertionId,
   } = vote;
   // Display only: the dropdown keeps the original labels and values, but warns
-  // when Polymarket's updated rules label those values differently.
+  // when Polymarket's updated rules may give those values a different meaning.
+  // Rule updates are rare and each request costs Polygon RPC calls, so list rows
+  // poll slowly; an open vote panel shares this query and polls every 30s.
   const { data: polymarketUpdates } = usePolymarketBulletins(
     origin === "Polymarket V2" && showVoteInput()
       ? vote.ancillaryDataL2
       : undefined,
-    decodedIdentifier
+    decodedIdentifier,
+    { refetchInterval: listRefetchInterval, staleTime: listRefetchInterval }
   );
-  const outcomeChanges = comparePolymarketV2Outcomes(
-    polymarketUpdates?.v2Rules
-  );
+  const voteWarning = getPolymarketV2VoteWarning(polymarketUpdates?.v2Rules);
   const isMultipleValuesVote = decodedIdentifier === "MULTIPLE_VALUES";
   const dropdownOptions = isMultipleValuesVote
     ? multipleInputProps.dropdownOptions
@@ -380,7 +383,7 @@ export function useVoteListItem({
     timeAsDate,
     showVoteInput,
     selectVote,
-    outcomeChanges,
+    voteWarning,
     options,
     dropdownOptions,
     getExistingOrSelectedVoteFromOptions,

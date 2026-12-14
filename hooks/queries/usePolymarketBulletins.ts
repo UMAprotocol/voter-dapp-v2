@@ -41,7 +41,9 @@ function withV2Rules(
 
 export function usePolymarketBulletins(
   ancillaryData?: string,
-  identifier?: string
+  identifier?: string,
+  // Per observer: callers that share this query can poll less often.
+  { refetchInterval = 30_000, staleTime = 0 } = {}
 ) {
   const decoded = ancillaryData ? decodeHexString(ancillaryData) : "";
   const isV2 = Boolean(decoded && parsePolymarketV2AncillaryData(decoded));
@@ -75,6 +77,7 @@ export function usePolymarketBulletins(
     },
     select,
     enabled: !!ancillaryData && (!isV2 || !!identifier),
-    refetchInterval: 30_000,
+    refetchInterval,
+    staleTime,
   });
 }
