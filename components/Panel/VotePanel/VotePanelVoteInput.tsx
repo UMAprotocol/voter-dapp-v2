@@ -2,17 +2,22 @@ import styled from "styled-components";
 import { VoteT } from "types";
 import { mobileAndUnder } from "constant";
 import { getQuickVoteOptions } from "helpers/voting/getSelectableQuickOptions";
+import { OutcomeLabelWarning } from "components/PolymarketBulletin";
+import type { PolymarketV2VoteWarning } from "lib/polymarket-v2-rule-updates";
 
 interface Props {
   vote: VoteT;
   selectedValue: string | undefined;
   onSelectVote: (value: string | undefined, vote: VoteT) => void;
+  /** Polymarket V2 rule-update warning; display only. */
+  voteWarning?: PolymarketV2VoteWarning;
 }
 
 export function VotePanelVoteInput({
   vote,
   selectedValue,
   onSelectVote,
+  voteWarning,
 }: Props) {
   const options = vote.options;
 
@@ -23,6 +28,7 @@ export function VotePanelVoteInput({
           This vote requires a custom value. Use the main vote list to enter
           your vote.
         </HintText>
+        {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
       </Wrapper>
     );
   }
@@ -58,6 +64,7 @@ export function VotePanelVoteInput({
           </SmallText>
         ))}
       </div>
+      {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
     </Wrapper>
   );
 }

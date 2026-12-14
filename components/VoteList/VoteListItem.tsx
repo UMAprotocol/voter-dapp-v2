@@ -1,6 +1,7 @@
 import {
   Button,
   Dropdown,
+  OutcomeLabelWarning,
   Loader,
   LoadingSkeleton,
   TextInput,
@@ -28,6 +29,7 @@ export function VoteListItem(props: VoteListItemProps) {
     timeAsDate,
     showVoteInput,
     selectVote,
+    voteWarning,
     dropdownOptions,
     isCustomInput,
     multipleInputProps,
@@ -126,6 +128,7 @@ export function VoteListItem(props: VoteListItemProps) {
               type="number"
             />
           )}
+          {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
         </div>
       ) : null}
 

@@ -24,6 +24,7 @@ import { Details } from "./Details";
 import { Discussion } from "./Discussion";
 import { Result } from "./Result";
 import { VotePanelVoteInput } from "./VotePanelVoteInput";
+import { getPolymarketV2VoteWarning } from "lib/polymarket-v2-rule-updates";
 import { DiscussionSummary } from "components";
 import { usePolymarketBulletins } from "hooks";
 import { mobileAndUnder } from "constant";
@@ -203,7 +204,10 @@ export function VotePanel({ content }: Props) {
             {
               title: "Discord Summary",
               content: (
-                <DiscussionSummary query={content} bulletins={bulletins.data} />
+                <DiscussionSummary
+                  query={content}
+                  bulletins={bulletins.data?.bulletins}
+                />
               ),
             },
           ]
@@ -217,7 +221,7 @@ export function VotePanel({ content }: Props) {
           <Discussion
             discussion={discussion}
             loading={Boolean(discussionLoading && !discussion)}
-            bulletins={bulletins.data}
+            bulletins={bulletins.data?.bulletins}
             error={discussionError}
           />
         ),
@@ -302,6 +306,7 @@ export function VotePanel({ content }: Props) {
           vote={content}
           selectedValue={selectedVotes[content.uniqueKey]}
           onSelectVote={handleSelectVote}
+          voteWarning={getPolymarketV2VoteWarning(bulletins.data?.v2Rules)}
         />
       )}
       {makeTabs()}

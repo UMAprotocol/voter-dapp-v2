@@ -56,6 +56,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// The route returns updates verbatim. Readable summaries and effective rules
+// are derived in the browser (lib/polymarket-v2-rule-updates.ts), so the server
+// response shape stays stable and unreadable updates can still be shown raw.
 it("reads the full Managed OO history using the reporter and exact original rules, without a timestamp", async () => {
   mocks.getRequestRulesUpdates.mockResolvedValue([
     {

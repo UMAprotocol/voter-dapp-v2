@@ -1,5 +1,6 @@
 import {
   Dropdown,
+  OutcomeLabelWarning,
   Loader,
   LoadingSkeleton,
   TextInput,
@@ -45,6 +46,7 @@ export function VoteTableRow(props: VoteListItemProps) {
     timeAsDate,
     showVoteInput,
     selectVote,
+    voteWarning,
     onSelectVote,
     selectedVote,
     getDecryptedVoteAsString,
@@ -154,6 +156,7 @@ export function VoteTableRow(props: VoteListItemProps) {
               type="number"
             />
           )}
+          {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
         </td>
       ) : null}
       {showYourVote() ? (
