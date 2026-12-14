@@ -51,15 +51,15 @@ export function OutcomeLabelWarning({
     case "resolution":
       return (
         <Warning role="alert">
-          <strong>Outcome text changed in a rule update.</strong> These options
-          use the original rules. Check the updated outcomes in Details before
-          voting; the value each option sends is unchanged.
+          <strong>Outcome text changed in a rule update.</strong> The vote input
+          uses the original rules. Check the updated outcomes in Details before
+          voting; the values sent are unchanged.
         </Warning>
       );
     case "unreadable":
       return (
         <Warning role="alert">
-          <strong>A rule update could not be read.</strong> These options use
+          <strong>A rule update could not be read.</strong> The vote input uses
           the original rules. Review the updates in Details before voting.
         </Warning>
       );

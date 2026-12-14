@@ -28,6 +28,7 @@ export function VotePanelVoteInput({
           This vote requires a custom value. Use the main vote list to enter
           your vote.
         </HintText>
+        {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
       </Wrapper>
     );
   }

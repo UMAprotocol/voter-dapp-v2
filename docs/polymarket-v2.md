@@ -90,7 +90,8 @@ otherwise point voters at the wrong option. The values sent are unchanged.
 When an update rewrites text `res_data` (non-Type 1 markets, whose options are
 parsed from that text), the vote inputs show a generic warning to check the
 updated outcomes in Details; when an update could not be read, they warn that
-the original rules are shown.
+the original rules are shown. These warnings also appear next to the number
+input used when no options can be parsed.
 
 The vote panel polls rule updates every 30 seconds. Vote list rows in the
 commit phase share the same query but poll, and treat data as fresh, for five

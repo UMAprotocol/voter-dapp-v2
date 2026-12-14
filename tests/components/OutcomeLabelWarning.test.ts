@@ -143,4 +143,19 @@ describe("swapped Polymarket V2 outcome labels", () => {
     );
     expect(text).toContain("A rule update could not be read.");
   });
+
+  it("warns when the vote needs a custom value and has no options", () => {
+    const text = decode(
+      renderToStaticMarkup(
+        React.createElement(VotePanelVoteInput, {
+          vote: { options: undefined } as VoteT,
+          selectedValue: undefined,
+          onSelectVote: vi.fn(),
+          voteWarning: { kind: "resolution" },
+        })
+      )
+    );
+    expect(text).toContain("This vote requires a custom value.");
+    expect(text).toContain("Outcome text changed in a rule update.");
+  });
 });

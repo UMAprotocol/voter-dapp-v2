@@ -141,15 +141,12 @@ export function VoteTableRow(props: VoteListItemProps) {
           onClick={(e) => e.stopPropagation()}
         >
           {dropdownOptions && !isCustomInput ? (
-            <>
-              <Dropdown
-                label="Choose answer"
-                items={dropdownOptions}
-                selected={selectedDropdownOption}
-                onSelect={onSelectVote}
-              />
-              {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
-            </>
+            <Dropdown
+              label="Choose answer"
+              items={dropdownOptions}
+              selected={selectedDropdownOption}
+              onSelect={onSelectVote}
+            />
           ) : (
             <TextInput
               value={selectedVote ?? getDecryptedVoteAsString() ?? ""}
@@ -159,6 +156,7 @@ export function VoteTableRow(props: VoteListItemProps) {
               type="number"
             />
           )}
+          {voteWarning && <OutcomeLabelWarning warning={voteWarning} />}
         </td>
       ) : null}
       {showYourVote() ? (
