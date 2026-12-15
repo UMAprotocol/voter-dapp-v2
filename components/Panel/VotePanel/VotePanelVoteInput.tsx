@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import styled from "styled-components";
 import { VoteT } from "types";
 import { mobileAndUnder } from "constant";
@@ -13,6 +14,11 @@ interface Props {
   voteWarning?: PolymarketV2VoteWarning;
 }
 
+// Suppresses the synthesized `click` that some mobile browsers fire alongside
+// the real tap on the same element. Scoped per-value so rapid switching
+// between options (e.g. P1 → P2) is not dropped.
+const DOUBLE_FIRE_WINDOW_MS = 300;
+
 export function VotePanelVoteInput({
   vote,
   selectedValue,
@@ -20,6 +26,17 @@ export function VotePanelVoteInput({
   voteWarning,
 }: Props) {
   const options = vote.options;
+  const lastTapRef = useRef<{ value: string; at: number } | null>(null);
+
+  function handleSelect(value: string) {
+    const now = Date.now();
+    const last = lastTapRef.current;
+    if (last && last.value === value && now - last.at < DOUBLE_FIRE_WINDOW_MS) {
+      return;
+    }
+    lastTapRef.current = { value, at: now };
+    onSelectVote(value, vote);
+  }
 
   if (!options || options.length === 0) {
     return (
@@ -43,14 +60,7 @@ export function VotePanelVoteInput({
             <OptionButton
               key={option.value.toString()}
               $isSelected={selectedValue === option.value.toString()}
-              onClick={() =>
-                onSelectVote(
-                  selectedValue === option.value.toString()
-                    ? undefined
-                    : option.value.toString(),
-                  vote
-                )
-              }
+              onClick={() => handleSelect(option.value.toString())}
             >
               P{number}
             </OptionButton>
@@ -122,7 +132,13 @@ const OptionButton = styled.button<{ $isSelected: boolean }>`
   cursor: pointer;
   transition: all 150ms;
 
-  &:hover {
+  @media (hover: hover) {
+    &:hover {
+      border-color: var(--red-500);
+    }
+  }
+
+  &:active {
     border-color: var(--red-500);
   }
 `;
